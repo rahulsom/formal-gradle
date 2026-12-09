@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.ExternalModuleDependency;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,55 @@ class VerificationPluginDefaultsTest {
         assertTrue(distribution.isCanBeResolved());
         assertFalse(distribution.isCanBeConsumed());
         assertTrue(project.getRepositories().isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "allium, true",
+        "tlaplus, true",
+        "alloy, true",
+        "test-support, true",
+        "allium, false",
+        "tlaplus, false",
+        "alloy, false",
+        "test-support, false"
+    })
+    void addsSupportAtThePluginVersionRegardlessOfJavaPluginOrder(String language, boolean javaFirst) {
+        project.setVersion("unrelated-consumer-version");
+        if (javaFirst) {
+            project.getPluginManager().apply("java");
+        }
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        assertEquals(javaFirst, project.getPluginManager().hasPlugin("java"));
+        if (language.equals("test-support")) {
+            assertFalse(project.getConfigurations().getNames().stream().anyMatch(name -> name.endsWith("Tool")));
+            assertTrue(project.getTasks().withType(VerificationTask.class).isEmpty());
+        }
+        project.getPluginManager().apply("java");
+        var dependencies =
+                project.getConfigurations().getByName("testImplementation").getAllDependencies();
+        assertEquals(1, dependencies.size());
+        var support = (ExternalModuleDependency) dependencies.iterator().next();
+        assertEquals("io.github.rahulsom", support.getGroup());
+        assertEquals("formal-verification-support", support.getName());
+        assertEquals(
+                System.getProperty("formalGradleVersion"),
+                support.getVersionConstraint().getPreferredVersion());
+        assertTrue(support.getVersionConstraint().getRequiredVersion().isEmpty());
+    }
+
+    @Test
+    void installsSupportOnlyOnceWhenSeveralVerifierPluginsAreApplied() {
+        for (var language : List.of("allium", "tlaplus", "alloy")) {
+            project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        }
+        project.getPluginManager().apply("java");
+        assertEquals(
+                1,
+                project.getConfigurations()
+                        .getByName("testImplementation")
+                        .getAllDependencies()
+                        .size());
     }
 
     @Test

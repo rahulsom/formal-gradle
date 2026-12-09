@@ -1,9 +1,34 @@
 import com.diffplug.spotless.LineEnding
 import com.diffplug.spotless.extra.wtp.EclipseWtpFormatterStep
+import com.github.rahulsom.waena.WaenaExtension
+import nebula.plugin.release.ReleasePlugin
 
 plugins {
     base
+    id("com.github.rahulsom.waena.root") version "0.29.0" apply false
+    id("com.github.rahulsom.waena.published") version "0.29.0" apply false
     id("com.diffplug.spotless") version "8.12.0"
+}
+
+val supportsWaena = GradleVersion.current().baseVersion >= GradleVersion.version("9.0")
+if (supportsWaena) {
+    apply(plugin = "com.github.rahulsom.waena.root")
+}
+
+allprojects {
+    group = "io.github.rahulsom"
+    version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-SNAPSHOT")
+    val target = this
+    // Waena applies release version inference to published subprojects too.
+    plugins.withType<ReleasePlugin> {
+        target.version = rootProject.version
+    }
+}
+
+if (supportsWaena) {
+    configure<WaenaExtension> {
+        publishModes.set(setOf(WaenaExtension.PublishMode.Central, WaenaExtension.PublishMode.GitHub))
+    }
 }
 
 repositories {
@@ -29,6 +54,13 @@ spotless {
     kotlinGradle {
         target(sourceFiles("**/*.gradle.kts"))
         ktlint()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+
+    format("javascript") {
+        target(sourceFiles("scripts/*.mjs"))
+        prettier().config(mapOf("tabWidth" to 4, "printWidth" to 120))
         trimTrailingWhitespace()
         endWithNewline()
     }

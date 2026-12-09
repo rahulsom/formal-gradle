@@ -1,0 +1,103 @@
+name: Publish support to Maven Central
+
+on:
+  workflow_call:
+    inputs:
+      release-tag:
+        type: string
+        required: true
+      artifact-run-id:
+        type: string
+        required: true
+    secrets:
+      ORG_GRADLE_PROJECT_SONATYPEUSERNAME:
+        required: true
+      ORG_GRADLE_PROJECT_SONATYPEPASSWORD:
+        required: true
+  workflow_dispatch:
+    inputs:
+      release-tag:
+        description: "Original stable release tag (for example v0.1.0)"
+        required: true
+        type: string
+      artifact-run-id:
+        description: "Original Build run ID containing the signed support-release artifact"
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: central-${{ inputs.release-tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish-central:
+    name: Deploy and verify the signed support release
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RELEASE_TAG: ${{ inputs.release-tag }}
+      ARTIFACT_RUN_ID: ${{ inputs.artifact-run-id }}
+    steps:
+      - name: Check out the original release tag
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.release-tag }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Validate the original release build
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-support.mjs validate-source
+
+      - name: Restore the original signed Maven repository
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: support-release
+          path: build/repos/releases
+          run-id: ${{ inputs.artifact-run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Check whether the exact release is already available
+        id: central
+        run: node scripts/release-support.mjs probe
+
+      - name: Set up Java
+        if: steps.central.outputs.available != 'true'
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Set up Gradle and validate the wrapper
+        if: steps.central.outputs.available != 'true'
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          validate-wrappers: true
+
+      - name: Deploy the original signed artifacts to Maven Central
+        if: steps.central.outputs.available != 'true'
+        env:
+          ORG_GRADLE_PROJECT_sonatypeUsername: ${{ secrets.ORG_GRADLE_PROJECT_SONATYPEUSERNAME }}
+          ORG_GRADLE_PROJECT_sonatypePassword: ${{ secrets.ORG_GRADLE_PROJECT_SONATYPEPASSWORD }}
+        run: ./gradlew jreleaserDeploy "-PreleaseVersion=${RELEASE_TAG#v}" --no-daemon --stacktrace
+
+      - name: Require the matching support release to be downloadable
+        run: node scripts/release-support.mjs wait
+
+      - name: Preserve Central deployment diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: central-deployment-${{ github.run_attempt }}
+          path: build/jreleaser
+          if-no-files-found: ignore
+          retention-days: 90

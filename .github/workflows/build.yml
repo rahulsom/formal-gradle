@@ -7,6 +7,7 @@ on:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -51,7 +52,10 @@ jobs:
           gradle-version: ${{ matrix.gradle }}
           validate-wrappers: true
 
-      - name: Build plugins and documentation
+      - name: Check release recovery safeguards
+        run: node --test scripts/release-support.test.mjs
+
+      - name: Build plugins, support library, and documentation
         shell: bash
         env:
           FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
@@ -100,7 +104,7 @@ jobs:
   publish-plugins:
     name: Publish to the Gradle Plugin Portal
     runs-on: ubuntu-latest
-    needs: build-result
+    needs: publish-central
     if: github.event_name == 'push' && github.ref_type == 'tag'
     steps:
       - name: Check out the release tag
@@ -119,7 +123,7 @@ jobs:
         with:
           validate-wrappers: true
 
-      - name: Publish all three plugins
+      - name: Publish all four plugins
         shell: bash
         env:
           GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
@@ -130,3 +134,89 @@ jobs:
             exit 1
           fi
           ./gradlew :plugin:publishPlugins "-PreleaseVersion=${GITHUB_REF_NAME#v}" --no-daemon --stacktrace
+
+  publish-support:
+    name: Publish verification support to Maven Central and GitHub Packages
+    runs-on: ubuntu-latest
+    needs: build-result
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Set up Gradle and validate the wrapper
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          validate-wrappers: true
+
+      - name: Publish support snapshots from main with Waena
+        if: github.ref == 'refs/heads/main'
+        env:
+          ORG_GRADLE_PROJECT_sonatypeUsername: ${{ secrets.ORG_GRADLE_PROJECT_SONATYPEUSERNAME }}
+          ORG_GRADLE_PROJECT_sonatypePassword: ${{ secrets.ORG_GRADLE_PROJECT_SONATYPEPASSWORD }}
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGKEY }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGPASSWORD }}
+        run: ./gradlew :formal-verification-support:publish --no-daemon --stacktrace
+
+      - name: Stage and sign the support library release with Waena
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGKEY }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGPASSWORD }}
+        run: >-
+          ./gradlew :formal-verification-support:publishNebulaPublicationToLocalRepository
+          "-PreleaseVersion=${RELEASE_TAG#v}" --no-daemon --stacktrace
+
+      - name: Set up Node.js for release validation
+        if: github.ref_type == 'tag'
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Require complete signed release artifacts
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: node scripts/release-support.mjs validate
+
+      - name: Preserve the signed release before remote publication
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: support-release
+          path: build/repos/releases
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish support release to GitHub Packages
+        if: github.ref_type == 'tag'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGKEY }}
+          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.ORG_GRADLE_PROJECT_SIGNINGPASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          ./gradlew :formal-verification-support:publishNebulaPublicationToGithubPackagesRepository
+          "-PreleaseVersion=${RELEASE_TAG#v}" --no-daemon --stacktrace
+
+  publish-central:
+    name: Publish support to Maven Central
+    needs: publish-support
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    uses: ./.github/workflows/publish-central.yml
+    with:
+      release-tag: ${{ github.ref_name }}
+      artifact-run-id: ${{ format('{0}', github.run_id) }}
+    secrets: inherit
