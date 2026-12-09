@@ -78,7 +78,9 @@ If the original deployment completed despite a timeout, recovery detects the mat
 Partially propagated releases are allowed time to become available; conflicting bytes block the release.
 
 For a separate Central retry, run the link:.github/workflows/publish-central.yml[Publish support to Maven Central] workflow manually with the original release tag and Build run ID.
-It verifies the source workflow and release commit, downloads the original signed repository, and deploys only if the release is absent.
+It uses the deployment infrastructure from the workflow revision selected for the retry, so fixes on `main` can recover an older release without changing its tag.
+It verifies the original Build run against the release tag commit, downloads the original signed repository, and deploys only if the release is absent.
+Recovery does not rebuild or re-sign the library.
 After that workflow succeeds, re-run failed jobs in the original Build run to resume plugin publication.
 The manual workflow does not publish plugins or GitHub Packages.
 Keep the original build artifact until recovery is complete; recovery fails if it is missing or expired.

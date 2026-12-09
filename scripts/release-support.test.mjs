@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { centralStatus, releaseVersion, validateSource, waitForCentral } from "./release-support.mjs";
 
@@ -117,3 +118,37 @@ for (const version of ["0.1.0", "0.1.0-rc.1"]) {
         await assert.rejects(releaseFiles(`v${version}`, root), /Empty release artifact/);
     });
 }
+
+test("recovery checks the original tag even when its deployment workflow has a newer commit", async (t) => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { releaseCommit } = await import("./release-support.mjs");
+    const directory = await mkdtemp(join(tmpdir(), "formal-release-git-"));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const git = (...args) =>
+        execFileSync("git", args, { cwd: directory, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    const commit = (message) =>
+        git(
+            "-c",
+            "user.name=Release Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=.no-hooks",
+            "commit",
+            "--allow-empty",
+            "-m",
+            message
+        );
+    git("init");
+    commit("original release");
+    const original = git("rev-parse", "HEAD");
+    git("-c", "tag.gpgsign=false", "tag", "v0.1.0-rc.1");
+    commit("deployment infrastructure fix");
+    assert.notEqual(original, git("rev-parse", "HEAD"));
+    assert.equal(releaseCommit("v0.1.0-rc.1", directory), original);
+    assert.throws(() => releaseCommit("v0.1.0-rc.2", directory));
+});

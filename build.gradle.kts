@@ -3,6 +3,24 @@ import com.diffplug.spotless.extra.wtp.EclipseWtpFormatterStep
 import com.github.rahulsom.waena.WaenaExtension
 import nebula.plugin.release.ReleasePlugin
 
+buildscript {
+    dependencies {
+        components {
+            // JReleaser still uses the signing API removed in JGit 7.
+            listOf("com.diffplug.spotless:spotless-plugin-gradle", "com.diffplug.spotless:spotless-lib-extra")
+                .forEach { module ->
+                    withModule(module) {
+                        allVariants {
+                            withDependencies {
+                                removeAll { dependency -> dependency.group == "org.eclipse.jgit" }
+                            }
+                        }
+                    }
+                }
+        }
+    }
+}
+
 plugins {
     base
     id("com.github.rahulsom.waena.root") version "0.29.0" apply false
