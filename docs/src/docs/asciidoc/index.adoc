@@ -70,6 +70,8 @@ Automatic downloads support macOS and glibc-based Linux on ARM64 and x86-64, and
 Gradle resolves the Allium archive through `alliumTool`. The first run with a new archive verifies it against the asset's
 SHA-256 digest in GitHub's release metadata and stores the launcher under `build/tools/allium/<version>`.
 An offline run can reuse a cached archive and its verified launcher.
+Set the `FORMAL_ALLIUM_GITHUB_TOKEN` environment variable to authenticate the GitHub release metadata request and use
+GitHub's authenticated API rate limit.
 
 With the Ivy repository above, set `formal.allium.downloadBaseUrl=https://artifacts.example.com/allium` in
 `gradle.properties` to use the mirror for both the archive and its checksum. If you configure the Ivy URL separately,

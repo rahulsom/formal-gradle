@@ -151,6 +151,7 @@ public abstract class VerificationTask extends DefaultTask {
             return getExecOperations().exec(spec -> {
                 spec.workingDir(specification.getParent());
                 spec.commandLine(command);
+                spec.getEnvironment().remove(AlliumDistribution.GITHUB_TOKEN_ENV);
                 spec.setStandardOutput(sharedLog);
                 spec.setErrorOutput(sharedLog);
                 spec.setIgnoreExitValue(true);
