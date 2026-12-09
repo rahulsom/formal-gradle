@@ -13,7 +13,7 @@ if (GradleVersion.current().baseVersion >= GradleVersion.version("9.0")) {
     }
 }
 
-description = "Readers for formal-verification state dumps and conformance tables"
+description = "State readers and CLI support for formal-verification conformance checks"
 
 repositories {
     mavenCentral()

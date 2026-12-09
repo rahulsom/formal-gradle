@@ -1,12 +1,17 @@
 package com.github.rahulsom.formal;
 
+import io.github.rahulsom.formal.support.AlliumCli;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
@@ -19,6 +24,7 @@ import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
@@ -53,7 +59,98 @@ public abstract class VerificationTask extends DefaultTask {
     }
 
     /** Creates a task whose managed properties and services are supplied by Gradle. */
-    public VerificationTask() {}
+    public VerificationTask() {
+        getJvmArguments().convention(List.of("-Xmx512m"));
+        getArguments().convention(List.of());
+        getExportStates().convention(false);
+        getRequireExpectations().convention(false);
+        getAlliumCommands().convention(List.of("check"));
+        try {
+            getRunnerClasspath()
+                    .from(new File(VerificationTask.class
+                            .getProtectionDomain()
+                            .getCodeSource()
+                            .getLocation()
+                            .toURI()));
+        } catch (URISyntaxException e) {
+            throw new GradleException("Cannot locate verifier runner", e);
+        }
+    }
+
+    /**
+     * Optional SHA-256 pin for the resolved distribution.
+     *
+     * @return optional SHA-256 pin for the resolved distribution
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getToolSha256();
+
+    /**
+     * Arguments for forked Java processes.
+     *
+     * @return arguments for forked Java processes
+     */
+    @Input
+    public abstract ListProperty<String> getJvmArguments();
+
+    /**
+     * Additional TLC arguments.
+     *
+     * @return additional TLC arguments
+     */
+    @Input
+    public abstract ListProperty<String> getArguments();
+
+    /**
+     * Whether to export TLC or Alloy conformance data.
+     *
+     * @return whether to export TLC or Alloy conformance data
+     */
+    @Input
+    public abstract Property<Boolean> getExportStates();
+
+    /**
+     * Whether every Alloy command must declare an expectation.
+     *
+     * @return whether every Alloy command must declare an expectation
+     */
+    @Input
+    public abstract Property<Boolean> getRequireExpectations();
+
+    /**
+     * Allium commands to execute and validate.
+     *
+     * @return Allium commands to execute and validate
+     */
+    @Input
+    public abstract ListProperty<String> getAlliumCommands();
+
+    /**
+     * The optional directory containing generated conformance data.
+     *
+     * @return the optional directory containing generated conformance data
+     */
+    @OutputDirectory
+    @Optional
+    public abstract DirectoryProperty getExportDirectory();
+
+    /**
+     * All model dependencies, including imported modules and export plans.
+     *
+     * @return all model dependencies, including imported modules and export plans
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getModelFiles();
+
+    /**
+     * The plugin's isolated Alloy runner code.
+     *
+     * @return the plugin's isolated Alloy runner code
+     */
+    @Classpath
+    public abstract ConfigurableFileCollection getRunnerClasspath();
 
     /**
      * Selects how the task launches the verifier and constructs its arguments.
@@ -189,6 +286,13 @@ public abstract class VerificationTask extends DefaultTask {
         Path sourceDirectory = getSourceDirectory().get().getAsFile().toPath();
         File reportDirectory = getReportDirectory().get().getAsFile();
         getFileSystemOperations().delete(spec -> spec.delete(reportDirectory));
+        if (getExportStates().get()
+                && getCommandLine().get().isEmpty()
+                && getTool().get() != Tool.ALLIUM) {
+            var exports = getExportDirectory().get().getAsFile();
+            getFileSystemOperations().delete(spec -> spec.delete(exports));
+            Files.createDirectories(exports.toPath());
+        }
         var specifications = getSpecifications().getFiles().stream().sorted().toList();
         Tool tool = getTool().get();
         var configuredCommand = getCommandLine().get();
@@ -212,6 +316,7 @@ public abstract class VerificationTask extends DefaultTask {
             } else {
                 failures++;
                 getLogger().error("{} failed (exit {}). See {}", relative, status, log);
+                if (Files.isRegularFile(log)) getLogger().error(Files.readString(log));
             }
         }
 
@@ -235,9 +340,78 @@ public abstract class VerificationTask extends DefaultTask {
             }
         }
 
+        if (getCommandLine().get().isEmpty() && tool == Tool.ALLIUM) {
+            var failed = false;
+            var commands = getAlliumCommands().get();
+            if (commands.isEmpty()) throw new GradleException("At least one Allium command is required");
+            for (var action : commands) {
+                if (!List.of("check", "analyse", "plan", "parse").contains(action))
+                    throw new GradleException("Unsupported Allium command: " + action);
+                var command = new ArrayList<>(launcher.subList(0, launcher.size() - 1));
+                command.addAll(List.of(action, specification.toString()));
+                var output = action.equals("check") ? log : report.resolve(action + ".json");
+                var status = execute(command, specification.getParent(), output);
+                try {
+                    AlliumCli.readReport(output, status);
+                } catch (IOException e) {
+                    getLogger().error(e.getMessage());
+                    failed = true;
+                }
+            }
+            return failed ? 1 : 0;
+        }
+
+        if (getCommandLine().get().isEmpty() && tool == Tool.TLC) {
+            var scenario = TlcScenario.from(specification);
+            var command = new ArrayList<>(launcher);
+            command.addAll(getArguments().get());
+            if (disableTraceFiles) command.addAll(List.of("-noGenerateSpecTE", "-noGenerateSpecTEBin"));
+            command.addAll(
+                    List.of("-metadir", report.resolve("states").toString(), "-config", specification.toString()));
+            if (getExportStates().get()
+                    && specification.equals(scenario.module()
+                            .resolveSibling(
+                                    scenario.module().getFileName().toString().replace(".tla", ".cfg")))) {
+                var relativeModule =
+                        getSourceDirectory().get().getAsFile().toPath().relativize(scenario.module());
+                var dump = getExportDirectory()
+                        .get()
+                        .getAsFile()
+                        .toPath()
+                        .resolve(relativeModule.resolveSibling(
+                                relativeModule.getFileName().toString().replaceFirst("\\.tla$", ".states")));
+                Files.createDirectories(dump.getParent());
+                command.addAll(List.of("-dump", dump.toString()));
+            }
+            command.add(scenario.module().getFileName().toString());
+            var status = execute(command, scenario.module().getParent(), log);
+            return scenario.accepts(status, Files.readString(log)) ? 0 : 1;
+        }
+
+        if (getCommandLine().get().isEmpty()
+                && tool == Tool.ALLOY
+                && (getRequireExpectations().get() || getExportStates().get())) {
+            var command = new ArrayList<>(launcher);
+            var source = getSourceDirectory().get().getAsFile().toPath();
+            var relative = source.relativize(specification).getParent();
+            var destination = getExportDirectory().get().getAsFile().toPath();
+            if (relative != null) destination = destination.resolve(relative);
+            command.addAll(List.of(
+                    source.toString(),
+                    report.toString(),
+                    destination.toString(),
+                    specification.toString(),
+                    getExportStates().get().toString()));
+            return execute(command, specification.getParent(), log);
+        }
+
         var command = new ArrayList<>(launcher);
         command.addAll(verificationArguments(tool, specification, report, disableTraceFiles));
 
+        return execute(command, specification.getParent(), log);
+    }
+
+    private int execute(List<String> command, Path workingDirectory, Path log) throws IOException {
         try (var output = Files.newOutputStream(log)) {
             // Gradle closes stdout and stderr separately. Keep the shared log open until both finish.
             var sharedLog = new OutputStream() {
@@ -253,7 +427,7 @@ public abstract class VerificationTask extends DefaultTask {
             };
             return getExecOperations()
                     .exec(spec -> {
-                        spec.workingDir(specification.getParent());
+                        spec.workingDir(workingDirectory);
                         spec.commandLine(command);
                         spec.getEnvironment().remove(AlliumDistribution.GITHUB_TOKEN_ENV);
                         spec.setStandardOutput(sharedLog);
@@ -292,12 +466,22 @@ public abstract class VerificationTask extends DefaultTask {
     }
 
     static File tlcModuleFor(File configuration) {
-        String name = configuration.getName();
-        return new File(configuration.getParentFile(), name.substring(0, name.lastIndexOf('.')) + ".tla");
+        return TlcScenario.moduleFor(configuration);
     }
 
     private List<String> provisionCommand(Tool tool) throws IOException {
         Path distribution = getToolFile().get().getAsFile().toPath();
+        if (getToolSha256().isPresent()) {
+            try {
+                var actual = HexFormat.of()
+                        .formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(distribution)));
+                if (!actual.equalsIgnoreCase(getToolSha256().get()))
+                    throw new GradleException("Verifier checksum mismatch: expected "
+                            + getToolSha256().get() + ", got " + actual);
+            } catch (NoSuchAlgorithmException e) {
+                throw new GradleException("SHA-256 unavailable", e);
+            }
+        }
         if (tool == Tool.ALLIUM) {
             Path launcher = AlliumDistribution.forHost()
                     .provision(
@@ -313,6 +497,17 @@ public abstract class VerificationTask extends DefaultTask {
         String java = Path.of(System.getProperty("java.home"), "bin", File.separatorChar == '\\' ? "java.exe" : "java")
                 .toString();
         String jar = distribution.toString();
-        return tool == Tool.ALLOY ? List.of(java, "-jar", jar, "exec") : List.of(java, "-jar", jar);
+        var command = new ArrayList<String>();
+        command.add(java);
+        command.addAll(getJvmArguments().get());
+        if (tool == Tool.ALLOY
+                && (getRequireExpectations().get() || getExportStates().get())) {
+            command.addAll(List.of(
+                    "-cp", jar + File.pathSeparator + getRunnerClasspath().getAsPath(), AlloyVerifier.class.getName()));
+        } else {
+            command.addAll(List.of("-jar", jar));
+            if (tool == Tool.ALLOY) command.add("exec");
+        }
+        return command;
     }
 }
