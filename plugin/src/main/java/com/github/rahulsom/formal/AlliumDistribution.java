@@ -28,6 +28,7 @@ import org.gradle.api.logging.Logger;
 record AlliumDistribution(String classifier, String extension, String executable) {
     static final String VERSION = "3.10.0";
     static final String DEFAULT_DOWNLOAD_BASE_URL = "https://github.com/juxt/allium-tools/releases/download";
+    static final String GITHUB_TOKEN_ENV = "FORMAL_ALLIUM_GITHUB_TOKEN";
 
     static AlliumDistribution forHost() {
         return forPlatform(System.getProperty("os.name"), System.getProperty("os.arch"));
@@ -125,10 +126,23 @@ record AlliumDistribution(String classifier, String extension, String executable
 
     private String githubChecksum(String version) throws IOException {
         URI release = githubRelease(version);
-        var connection = openConnection(release);
+        var connection = (HttpURLConnection) openConnection(release);
+        connection.setInstanceFollowRedirects(false);
         connection.setRequestProperty("Accept", "application/vnd.github+json");
-        try (var reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
-            return checksumFromGitHubRelease(reader, release);
+        String token = System.getenv(GITHUB_TOKEN_ENV);
+        if (token != null && !token.isBlank()) {
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+        }
+        try {
+            int status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new IOException("Could not read Allium release metadata from " + release + " (HTTP " + status + ")");
+            }
+            try (var reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
+                return checksumFromGitHubRelease(reader, release);
+            }
+        } finally {
+            connection.disconnect();
         }
     }
 

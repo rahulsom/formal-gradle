@@ -57,6 +57,8 @@ jobs:
           validate-wrappers: true
 
       - name: Build plugins and documentation
+        env:
+          FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
         run: ${{ matrix.launcher }} build --no-daemon --stacktrace
 
       - name: Upload documentation for GitHub Pages
