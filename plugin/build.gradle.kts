@@ -28,6 +28,10 @@ testing {
             targets.configureEach {
                 testTask.configure {
                     shouldRunAfter(tasks.test)
+                    testLogging {
+                        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                    }
+                    systemProperty("formalGradleTestKitHome", temporaryDir.resolve("test-kit").absolutePath)
                     val checkout = rootProject.layout.projectDirectory
                     systemProperty("formalGradleCheckoutDir", checkout.asFile.absolutePath)
                     systemProperty("formalGradleVersion", project.version.toString())
