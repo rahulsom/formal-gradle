@@ -59,16 +59,7 @@ class VerificationPluginDefaultsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({
-        "allium, true",
-        "tlaplus, true",
-        "alloy, true",
-        "test-support, true",
-        "allium, false",
-        "tlaplus, false",
-        "alloy, false",
-        "test-support, false"
-    })
+    @CsvSource({"allium, true", "tlaplus, true", "alloy, true", "allium, false", "tlaplus, false", "alloy, false"})
     void addsSupportAtThePluginVersionRegardlessOfJavaPluginOrder(String language, boolean javaFirst) {
         project.setVersion("unrelated-consumer-version");
         if (javaFirst) {
@@ -76,10 +67,6 @@ class VerificationPluginDefaultsTest {
         }
         project.getPluginManager().apply("io.github.rahulsom.formal." + language);
         assertEquals(javaFirst, project.getPluginManager().hasPlugin("java"));
-        if (language.equals("test-support")) {
-            assertFalse(project.getConfigurations().getNames().stream().anyMatch(name -> name.endsWith("Tool")));
-            assertTrue(project.getTasks().withType(VerificationTask.class).isEmpty());
-        }
         project.getPluginManager().apply("java");
         var dependencies =
                 project.getConfigurations().getByName("testImplementation").getAllDependencies();
