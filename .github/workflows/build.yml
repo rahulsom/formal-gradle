@@ -20,23 +20,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-latest
-            jdk: '17'
-            gradle: wrapper
-            launcher: ./gradlew
-          - runner: ubuntu-latest
-            jdk: '25'
-            gradle: current
-            launcher: gradle
-          - runner: macos-latest
-            jdk: '21'
-            gradle: wrapper
-            launcher: ./gradlew
-          - runner: windows-latest
-            jdk: '21'
-            gradle: wrapper
-            launcher: '.\gradlew.bat'
+        runner: [ubuntu-latest, windows-latest]
+        jdk: ['17', '21', '25']
+        gradle: [wrapper, '8.14.8']
+        exclude:
+          # Running on Java 25 requires Gradle 9.1 or newer.
+          - jdk: '25'
+            gradle: '8.14.8'
 
     steps:
       - name: Check out the repository
@@ -57,14 +47,15 @@ jobs:
           validate-wrappers: true
 
       - name: Build plugins and documentation
+        shell: bash
         env:
           FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
-        run: ${{ matrix.launcher }} build --no-daemon --stacktrace
+        run: ${{ matrix.gradle == 'wrapper' && './gradlew' || 'gradle' }} build --no-daemon --stacktrace
 
       - name: Upload documentation for GitHub Pages
         if: >-
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          matrix.runner == 'ubuntu-latest' && matrix.gradle == 'wrapper'
+          matrix.runner == 'ubuntu-latest' && matrix.jdk == '17' && matrix.gradle == 'wrapper'
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: docs/build/docs/asciidoc
