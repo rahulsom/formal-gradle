@@ -1,0 +1,134 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.runner }}, JDK ${{ matrix.jdk }}, Gradle ${{ matrix.gradle }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            jdk: '17'
+            gradle: wrapper
+            launcher: ./gradlew
+          - runner: ubuntu-latest
+            jdk: '25'
+            gradle: current
+            launcher: gradle
+          - runner: macos-latest
+            jdk: '21'
+            gradle: wrapper
+            launcher: ./gradlew
+          - runner: windows-latest
+            jdk: '21'
+            gradle: wrapper
+            launcher: '.\gradlew.bat'
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: zulu
+          java-version: ${{ matrix.jdk }}
+
+      - name: Set up Gradle and validate the wrapper
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-version: ${{ matrix.gradle }}
+          validate-wrappers: true
+
+      - name: Build plugins and documentation
+        run: ${{ matrix.launcher }} build --no-daemon --stacktrace
+
+      - name: Upload documentation for GitHub Pages
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          matrix.runner == 'ubuntu-latest' && matrix.gradle == 'wrapper'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: docs/build/docs/asciidoc
+
+  build-result:
+    name: Build result
+    runs-on: ubuntu-latest
+    needs: build
+    if: ${{ always() }}
+    steps:
+      - name: Check build matrix result
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          if [[ "$BUILD_RESULT" != success ]]; then
+            echo "::error::Build matrix finished with status $BUILD_RESULT"
+            exit 1
+          fi
+
+  deploy-docs:
+    name: Deploy documentation to GitHub Pages
+    runs-on: ubuntu-latest
+    needs: build-result
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy documentation
+        id: deployment
+        uses: actions/deploy-pages@v5.0.1
+
+  publish-plugins:
+    name: Publish to the Gradle Plugin Portal
+    runs-on: ubuntu-latest
+    needs: build-result
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Set up Gradle and validate the wrapper
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          validate-wrappers: true
+
+      - name: Publish all three plugins
+        shell: bash
+        env:
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a release tag like v1.2.3"
+            exit 1
+          fi
+          ./gradlew :plugin:publishPlugins "-PreleaseVersion=${GITHUB_REF_NAME#v}" --no-daemon --stacktrace

@@ -1,0 +1,66 @@
+= Formal Gradle
+
+image::images/formal-elephant.png[An elephant in a tuxedo,240]
+
+Formal Gradle is a collection of Gradle plugins for working with Allium, TLA+, and Alloy specifications.
+
+https://rahulsom.github.io/formal-gradle/[User guide] · link:docs/src/docs/asciidoc/index.adoc[Guide source]
+
+== Development Setup
+
+Use JDK 17 or newer and the Gradle wrapper.
+
+[source,shell]
+----
+./gradlew :plugin:build :docs:build
+----
+
+The build compiles the plugins and runs Gradle's plugin validation, unit tests, and TestKit integration tests.
+Run `./gradlew :plugin:test` to test plugin behavior without downloading verifiers.
+Run `./gradlew :plugin:integrationTest` to resolve real verifiers from GitHub and Maven Central into temporary consumer
+builds and run them against passing and failing specifications. `./gradlew :plugin:check` runs both suites.
+Run `./gradlew :docs:build` to render the guide from `docs/src/docs/asciidoc` to `docs/build/docs/asciidoc`.
+The guide includes the Kotlin DSL examples that TestKit executes in `plugin/src/integrationTest/resources/examples`.
+
+=== Continuous integration
+
+The link:.github/workflows/build.yml[Build workflow] runs on pull requests, pushes to `main`, and release tags.
+It tests the wrapper with JDK 17 on Linux and JDK 21 on macOS and Windows. A Linux job also checks the current
+stable Gradle release on JDK 25. Every job runs the plugin tests and builds the guide.
+Use `Build result` as the required status check for the matrix.
+Run `gh actions-lock` after changing action versions to refresh the workflow dependency lockfile.
+
+=== Publishing
+
+Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A successful build on `main` deploys
+the rendered guide to the repository's GitHub Pages site.
+
+Add `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` as repository Actions secrets using credentials from the
+Gradle Plugin Portal. Pushing a stable SemVer tag such as `v1.2.3` publishes all three `io.github.rahulsom.formal`
+plugins as version `1.2.3` after the build matrix passes. The first submission goes through Portal review.
+
+=== Try a local plugin checkout
+
+To test changes to Formal Gradle in another project, place this checkout next to the consumer project.
+Add the link:plugin/src/integrationTest/resources/examples/include-build.settings.gradle.kts[included-build settings] at the top
+of the consumer's `settings.gradle.kts`. Apply the link:plugin/src/integrationTest/resources/examples/apply-local-plugins.gradle.kts[plugin IDs without versions]
+in `build.gradle.kts` and use the verifier repositories from the user guide.
+
+== Implementation Details
+
+The `plugin` subproject registers all three plugin IDs in `plugin/build.gradle.kts`.
+Each language plugin defines its CLI, source path, and verification task.
+`VerificationPlugin` registers the extension and wires the task into `check`.
+`VerificationTask` discovers the selected specifications, runs the tools, and writes reports.
+
+== Artwork
+
+Edit `images/formal-elephant.svg` by region. The SVG names groups for the ears, head, eyes, smile,
+raised trunk, and individual parts of the tuxedo. The shared color gradients are in `<defs>`.
+Regenerate the PNG from the repository root.
+
+[source,shell]
+----
+npm exec --yes --package=@resvg/resvg-js-cli@2.6.2-beta.1 -- \
+    resvg-js --no-system-font images/formal-elephant.svg images/formal-elephant.png
+----

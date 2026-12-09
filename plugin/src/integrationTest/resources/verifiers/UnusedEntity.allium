@@ -1,0 +1,5 @@
+-- allium: 3
+
+entity Item {
+    name: String
+}

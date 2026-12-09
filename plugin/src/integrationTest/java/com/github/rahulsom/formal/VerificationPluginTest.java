@@ -1,0 +1,474 @@
+package com.github.rahulsom.formal;
+
+import static org.gradle.testkit.runner.TaskOutcome.FAILED;
+import static org.gradle.testkit.runner.TaskOutcome.NO_SOURCE;
+import static org.gradle.testkit.runner.TaskOutcome.SUCCESS;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.GradleRunner;
+import org.gradle.testkit.runner.TaskOutcome;
+import org.intellij.lang.annotations.Language;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class VerificationPluginTest {
+    @TempDir
+    static Path testKitHome;
+
+    @TempDir
+    Path temporaryDirectory;
+
+    private Path project;
+
+    @BeforeEach
+    void createConsumer() throws IOException {
+        project = Files.createDirectory(temporaryDirectory.resolve("consumer project")).toRealPath();
+        @Language("kotlin") String settings = "rootProject.name = \"verification-consumer\"\n";
+        Files.writeString(project.resolve("settings.gradle.kts"), settings);
+        appendExample("apply-local-plugins.gradle.kts", "build.gradle.kts");
+    }
+
+    @Test
+    void loadsPluginsFromAnIncludedBuildAndFromPublishedMarkers() throws IOException {
+        String pluginVersion = System.getProperty("formalGradleVersion");
+        Path checkout = Path.of(System.getProperty("formalGradleCheckoutDir"));
+        Path includedBuild = Files.createDirectory(project.resolveSibling("formal-gradle"));
+        Path pluginBuild = Files.createDirectory(includedBuild.resolve("plugin"));
+        Path docsBuild = Files.createDirectory(includedBuild.resolve("docs"));
+        Files.copy(checkout.resolve("settings.gradle.kts"), includedBuild.resolve("settings.gradle.kts"));
+        Files.copy(checkout.resolve("plugin/build.gradle.kts"), pluginBuild.resolve("build.gradle.kts"));
+        Files.copy(checkout.resolve("docs/build.gradle.kts"), docsBuild.resolve("build.gradle.kts"));
+        Path sources = checkout.resolve("plugin/src/main");
+        try (var paths = Files.walk(sources)) {
+            for (Path source : paths.filter(Files::isRegularFile).toList()) {
+                Path copy = includedBuild.resolve(checkout.relativize(source));
+                Files.createDirectories(copy.getParent());
+                Files.copy(source, copy);
+            }
+        }
+
+        try (var settings = resource("examples/include-build.settings.gradle.kts")) {
+            Files.copy(settings, project.resolve("settings.gradle.kts"), StandardCopyOption.REPLACE_EXISTING);
+        }
+        BuildResult local = runnerFor(project, "check").build();
+        assertVerifiersRegistered(local);
+
+        @Language("kotlin") String fixturePublication = """
+
+            extensions.configure<PublishingExtension> {
+                repositories {
+                    maven {
+                        name = "fixture"
+                        url = uri(layout.buildDirectory.dir("fixture-plugin-repository").get().asFile)
+                    }
+                }
+            }
+            """;
+        Files.writeString(pluginBuild.resolve("build.gradle.kts"), fixturePublication, StandardOpenOption.APPEND);
+        runnerFor(includedBuild, ":plugin:publishAllPublicationsToFixtureRepository", "-PreleaseVersion=" + pluginVersion)
+            .build();
+
+        @Language("kotlin") String publishedConsumerSettings = """
+            pluginManagement {
+                repositories {
+                    maven { url = uri("../formal-gradle/plugin/build/fixture-plugin-repository") }
+                }
+            }
+            rootProject.name = "verification-consumer"
+            """;
+        Files.writeString(project.resolve("settings.gradle.kts"), publishedConsumerSettings);
+        try (var example = resource("examples/apply-plugins.gradle.kts")) {
+            String build = new String(example.readAllBytes(), StandardCharsets.UTF_8)
+                .replace("\"VERSION\"", "\"" + pluginVersion + "\"");
+            Files.writeString(project.resolve("build.gradle.kts"), build);
+        }
+        appendExample("tool-versions.gradle.kts", "build.gradle.kts");
+
+        BuildResult published = runnerFor(project, "check", "--offline").build();
+        assertVerifiersRegistered(published);
+    }
+
+    @Test
+    void skipsAllVerifiersWhenThereAreNoMatchingSources() {
+        BuildResult result = runner("check", "--offline").build();
+
+        assertVerifiersRegistered(result);
+        assertFalse(Files.exists(project.resolve("build/reports")));
+        assertFalse(Files.exists(project.resolve("build/tools")));
+    }
+
+    @Test
+    void resolvesAndRunsAllThreeVerifiersAndReusesTheToolsOffline() throws IOException {
+        useUpstreamRepositories();
+        BuildResult empty = runner("check", "--configuration-cache").build();
+        assertOutcome(empty, ":tlc", NO_SOURCE);
+        assertOutcome(empty, ":alloyCheck", NO_SOURCE);
+
+        writePassingSpecifications();
+
+        assertFalse(Files.exists(project.resolve("build/tools")));
+        BuildResult online = runner("check", "--configuration-cache").build();
+        assertVerificationSucceeded(online);
+        assertOutputContains(online, "Verifying Allium 3.10.0 checksum from");
+        assertFalse(Files.exists(project.resolve("build/tools/tlaplus")));
+        assertFalse(Files.exists(project.resolve("build/tools/alloy")));
+        assertTrue(Files.isExecutable(alliumLauncher()));
+        assertTrue(Files.isRegularFile(report("alloy/orders/Orders.als/results/receipt.json")));
+
+        BuildResult cached = runner("check", "--configuration-cache").build();
+        assertVerificationSucceeded(cached);
+        assertOutputContains(cached, "Reusing configuration cache.");
+        assertFalse(cached.getOutput().contains("Verifying Allium "), cached::getOutput);
+
+        // Use the same provisioned tools for rejected inputs and keep checking after each failure.
+        fixture("UnusedEntity.allium", "src/main/allium/orders/Orders.allium");
+        fixture("Valid.allium", "src/main/allium/orders/Second.allium");
+        fixture("Failing.cfg", "src/main/tlaplus/models/Counter.cfg");
+        fixture("Failing.als", "src/main/alloy/orders/Orders.als");
+        BuildResult offline = runner("check", "--offline", "--continue", "--configuration-cache").buildAndFail();
+
+        assertFalse(offline.getOutput().contains("Verifying Allium "), offline::getOutput);
+        assertOutcome(offline, ":alliumCheck", FAILED);
+        assertOutcome(offline, ":tlc", FAILED);
+        assertOutcome(offline, ":alloyCheck", FAILED);
+        assertOutputContains(offline, "Orders.allium failed", "Counter.cfg failed", "Orders.als failed");
+        assertReportContains("allium/orders/Orders.allium", "allium.entity.unused");
+        assertReportContains("allium/orders/Second.allium", "\"diagnostics\": []");
+        assertReportContains("tlaplus/models/Counter.cfg", "Invariant AlwaysZero is violated");
+        assertReportContains("alloy/orders/Orders.als", "satisfied against expectation");
+
+        try (var files = Files.list(project.resolve("src/main/tlaplus/models"))) {
+            assertEquals(List.of("Counter.cfg", "Counter.tla"), files.map(path -> path.getFileName().toString()).sorted().toList());
+        }
+    }
+
+    @Test
+    void runsTheVersionsDeclaredOnTheToolConfigurations() throws IOException {
+        useUpstreamRepositories();
+        appendExample("tool-versions.gradle.kts", "build.gradle.kts");
+        writePassingSpecifications();
+
+        BuildResult result = runner("check").build();
+
+        assertVerificationSucceeded(result);
+        assertOutputContains(result, "Verifying Allium 3.9.0 checksum from");
+        assertTrue(Files.isDirectory(project.resolve("build/tools/allium/3.9.0")));
+        assertFalse(Files.exists(project.resolve("build/tools/allium/3.10.0")));
+
+        fixture("Failing.cfg", "src/main/tlaplus/models/Counter.cfg");
+        BuildResult failedTlc = runner("tlc", "--offline").buildAndFail();
+        assertOutcome(failedTlc, ":tlc", FAILED);
+        assertReportContains("tlaplus/models/Counter.cfg", "Invariant AlwaysZero is violated");
+        try (var files = Files.list(project.resolve("src/main/tlaplus/models"))) {
+            assertEquals(List.of("Counter.cfg", "Counter.tla"), files.map(path -> path.getFileName().toString()).sorted().toList());
+        }
+    }
+
+    @Test
+    void resolvesTheVerifiersFromConfiguredMirrors() throws IOException, NoSuchAlgorithmException {
+        useUpstreamRepositories();
+        @Language("kotlin") String stageJars = """
+
+            tasks.register<Copy>("stageAlloy") {
+                from(configurations.named("alloyTool"))
+                into(layout.projectDirectory.dir("jar-mirror/org/alloytools/org.alloytools.alloy.dist/6.2.0"))
+            }
+            tasks.register<Copy>("stageTlc") {
+                from(configurations.named("tlaplusTool")) {
+                    rename { "tla2tools-1.7.4.jar" }
+                }
+                into(layout.projectDirectory.dir("jar-mirror/org/lamport/tla2tools/1.7.4"))
+            }
+            val localTlc = configurations.create("localTlc")
+            dependencies.add(localTlc.name, "org.lamport:tla2tools:1.8.0@jar")
+            tasks.register<Copy>("stageLocalTlc") {
+                from(localTlc) {
+                    rename { "tla2tools.jar" }
+                }
+                into(layout.projectDirectory.dir("tools"))
+            }
+            """;
+        Files.writeString(project.resolve("build.gradle.kts"), stageJars, StandardOpenOption.APPEND);
+        runner("stageAlloy", "stageTlc", "stageLocalTlc").build();
+
+        @Language("kotlin") String mirrorSettings = """
+            rootProject.name = "verification-consumer"
+            dependencyResolutionManagement {
+                repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+                repositories {
+                    maven {
+                        url = uri("jar-mirror")
+                        metadataSources { artifact() }
+                    }
+                    ivy {
+                        url = uri(providers.gradleProperty("formal.allium.downloadBaseUrl")
+                            .orElse(uri("allium-mirror").toString()).get())
+                        isAllowInsecureProtocol = url.scheme == "http"
+                        patternLayout { artifact("v[revision]/[artifact]-[classifier].[ext]") }
+                        metadataSources { artifact() }
+                        content { includeModule("org.juxt", "allium") }
+                    }
+                }
+            }
+            """;
+        Files.writeString(project.resolve("settings.gradle.kts"), mirrorSettings);
+
+        Path mirror = Files.createDirectories(project.resolve("allium-mirror"));
+        AlliumDistribution distribution = AlliumDistribution.forHost();
+        var upstream = distribution.downloadUri(AlliumDistribution.DEFAULT_DOWNLOAD_BASE_URL, AlliumDistribution.VERSION)
+            .toURL().openConnection();
+        upstream.setConnectTimeout(15_000);
+        upstream.setReadTimeout(60_000);
+        Path releaseDirectory = Files.createDirectory(mirror.resolve("v" + AlliumDistribution.VERSION));
+        Path archive = releaseDirectory.resolve(distribution.fileName());
+        try (var input = upstream.getInputStream()) {
+            Files.copy(input, archive);
+        }
+        appendExample("allium-mirror.gradle.kts", "build.gradle.kts");
+        writePassingSpecifications();
+
+        BuildResult missing = runner("alliumCheck", "--offline").buildAndFail();
+        assertOutputContains(missing, "Could not read the mirror's SHA-256 checksum");
+
+        Path checksumFile = releaseDirectory.resolve(distribution.fileName() + ".sha256");
+        Files.writeString(checksumFile, "0".repeat(64));
+        BuildResult mismatched = runner("alliumCheck", "--offline").buildAndFail();
+        assertOutputContains(mismatched, "SHA-256 mismatch");
+
+        byte[] checksum = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(archive));
+        String hex = HexFormat.of().formatHex(checksum);
+        Files.writeString(checksumFile, hex + "  " + distribution.fileName() + "\n");
+        BuildResult result = runner("check", "--offline").build();
+
+        assertVerificationSucceeded(result);
+        assertOutputContains(result, distribution.downloadUri(mirror.toUri().toString(), AlliumDistribution.VERSION).toString());
+        assertFalse(Files.exists(project.resolve("build/tools/tlaplus")));
+        assertFalse(Files.exists(project.resolve("build/tools/alloy")));
+
+        Files.delete(alliumLauncher());
+        assertUsesProxyChecksumHeader(archive, hex);
+
+        Path alloyJar = project.resolve("jar-mirror/org/alloytools/org.alloytools.alloy.dist/6.2.0/"
+            + "org.alloytools.alloy.dist-6.2.0.jar");
+        Path mirroredVersion = Files.createDirectories(alloyJar.getParent().resolveSibling("6.2.0-mirror.1"));
+        Files.copy(alloyJar, mirroredVersion.resolve("org.alloytools.alloy.dist-6.2.0-mirror.1.jar"));
+        Files.delete(alloyJar);
+        @Language("kotlin") String customAlloyVersion = """
+
+            dependencies {
+                add("alloyTool", "org.alloytools:org.alloytools.alloy.dist:6.2.0-mirror.1@jar")
+            }
+            """;
+        Files.writeString(project.resolve("build.gradle.kts"), customAlloyVersion, StandardOpenOption.APPEND);
+        assertOutcome(runner("alloyCheck", "--offline").build(), ":alloyCheck", SUCCESS);
+
+        Files.copy(mirroredVersion.resolve("org.alloytools.alloy.dist-6.2.0-mirror.1.jar"),
+            project.resolve("tools/org.alloytools.alloy.dist.jar"));
+        @Language("kotlin") String settingsWithoutRepositories = "rootProject.name = \"verification-consumer\"\n";
+        Files.writeString(project.resolve("settings.gradle.kts"), settingsWithoutRepositories);
+        appendExample("tlaplus-local.gradle.kts", "build.gradle.kts");
+        appendExample("alloy-local.gradle.kts", "build.gradle.kts");
+        fixture("Failing.als", "src/main/alloy/lib/Helper.als");
+        assertTrue(Files.isRegularFile(project.resolve("tools/tla2tools.jar")));
+
+        BuildResult local = runner("tlc", "alloyCheck", "--offline").build();
+        assertOutcome(local, ":tlc", SUCCESS);
+        assertOutcome(local, ":alloyCheck", SUCCESS);
+        assertReportContains("tlaplus/models/Counter.cfg", "No error has been found");
+        assertFalse(Files.exists(report("alloy/lib/Helper.als")));
+    }
+
+    @Test
+    void requiresAPreviousDownloadForAnOfflineBuild() throws IOException {
+        useUpstreamRepositories();
+        fixture("Valid.allium", "src/main/allium/Model.allium");
+
+        BuildResult result = runner("alliumCheck", "--offline")
+            .withTestKitDir(temporaryDirectory.resolve("empty-gradle-cache").toFile()).buildAndFail();
+
+        assertOutputContains(result, "org.juxt:allium", "offline mode");
+        assertFalse(Files.exists(project.resolve("build/tools")));
+    }
+
+    @Test
+    void honorsSourceOverridesAndRemovesReportsForDeletedSpecifications() throws IOException {
+        useUpstreamRepositories();
+        appendExample("source-overrides.gradle.kts", "build.gradle.kts");
+        fixture("UnusedEntity.allium", "src/main/allium/Default.allium");
+        fixture("UnusedEntity.allium", "specs/allium/Outside.allium");
+        fixture("UnusedEntity.allium", "specs/allium/core/draft-Ignored.allium");
+        fixture("UnusedEntity.allium", "specs/allium/core/Notes.txt");
+        fixture("Valid.allium", "specs/allium/core/Old.allium");
+        fixture("Valid.allium", "specs/allium/core/Current.allium");
+
+        assertOutcome(runner("alliumCheck").build(), ":alliumCheck", SUCCESS);
+        assertReportContains("allium/core/Old.allium", "\"diagnostics\": []");
+
+        Path launcher = alliumLauncher();
+        Path localTools = Files.createDirectories(project.resolve("tools/allium"));
+        Files.move(launcher, localTools.resolve(launcher.getFileName()));
+        appendExample("allium-analyse.gradle.kts", "build.gradle.kts");
+        Files.delete(project.resolve("specs/allium/core/Old.allium"));
+        assertOutcome(runner("alliumCheck", "--offline").build(), ":alliumCheck", SUCCESS);
+
+        assertReportContains("allium/core/Current.allium", "\"command\": \"analyse\"", "\"diagnostics\": []");
+        try (var reports = Files.walk(report("allium"))) {
+            assertEquals(List.of(report("allium/core/Current.allium/verification.log")),
+                reports.filter(Files::isRegularFile).toList());
+        }
+    }
+
+    @Test
+    void reportsMissingTlaPlusModuleWithoutDownloadingTheVerifier() throws IOException {
+        fixture("Passing.cfg", "src/main/tlaplus/Orphan.cfg");
+
+        BuildResult result = runner("tlc", "--offline").buildAndFail();
+
+        assertOutcome(result, ":tlc", FAILED);
+        assertEquals("Missing TLA+ module Orphan.tla" + System.lineSeparator(),
+            Files.readString(report("tlaplus/Orphan.cfg/verification.log")));
+        assertFalse(Files.exists(project.resolve("build/tools")));
+    }
+
+    private void assertVerificationSucceeded(BuildResult result) throws IOException {
+        assertOutcome(result, ":alliumCheck", SUCCESS);
+        assertOutcome(result, ":tlc", SUCCESS);
+        assertOutcome(result, ":alloyCheck", SUCCESS);
+        assertReportContains("allium/orders/Orders.allium", "\"command\": \"check\"", "\"diagnostics\": []");
+        assertReportContains("tlaplus/models/Counter.cfg", "No error has been found");
+        assertReportContains("alloy/orders/Orders.als", " SAT", " UNSAT");
+    }
+
+    private void writePassingSpecifications() throws IOException {
+        fixture("Valid.allium", "src/main/allium/orders/Orders.allium");
+        fixture("Passing.cfg", "src/main/tlaplus/models/Counter.cfg");
+        fixture("Counter.tla", "src/main/tlaplus/models/Counter.tla");
+        fixture("Passing.als", "src/main/alloy/orders/Orders.als");
+    }
+
+    private void assertUsesProxyChecksumHeader(Path archive, String checksum) throws IOException {
+        var proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        String archivePath = "/mirror/v" + AlliumDistribution.VERSION + "/" + archive.getFileName();
+        proxy.createContext(archivePath, exchange -> {
+            try (exchange) {
+                if (!archivePath.equals(exchange.getRequestURI().getPath())) {
+                    exchange.sendResponseHeaders(404, -1);
+                    return;
+                }
+                exchange.getResponseHeaders().set("X-Checksum-Sha256", checksum);
+                if (exchange.getRequestMethod().equals("HEAD")) {
+                    exchange.getResponseHeaders().set("Content-Length", Long.toString(Files.size(archive)));
+                    exchange.sendResponseHeaders(200, -1);
+                    return;
+                }
+                exchange.sendResponseHeaders(200, Files.size(archive));
+                Files.copy(archive, exchange.getResponseBody());
+            }
+        });
+        proxy.start();
+        try {
+            String proxyUrl = "http://127.0.0.1:" + proxy.getAddress().getPort();
+            BuildResult result = runner("alliumCheck", "-Pformal.allium.downloadBaseUrl=" + proxyUrl + "/mirror").build();
+            assertOutcome(result, ":alliumCheck", SUCCESS);
+            assertOutputContains(result, proxyUrl + archivePath);
+        } finally {
+            proxy.stop(0);
+        }
+    }
+
+
+    private void useUpstreamRepositories() throws IOException {
+        appendExample("tool-repositories.settings.gradle.kts", "settings.gradle.kts");
+    }
+
+    private Path alliumLauncher() throws IOException {
+        try (var files = Files.walk(project.resolve("build/tools/allium/3.10.0"))) {
+            return files.filter(Files::isRegularFile)
+                .filter(path -> List.of("allium", "allium.exe").contains(path.getFileName().toString()))
+                .findFirst().orElseThrow();
+        }
+    }
+
+    private GradleRunner runner(String... arguments) {
+        return runnerFor(project, arguments).withPluginClasspath();
+    }
+
+    private GradleRunner runnerFor(Path directory, String... arguments) {
+        var options = new ArrayList<>(List.of(arguments));
+        options.addAll(List.of("--console=plain", "--max-workers=2"));
+        return GradleRunner.create()
+            .withProjectDir(directory.toFile())
+            .withTestKitDir(testKitHome.toFile())
+            .withArguments(options);
+    }
+
+    private void fixture(String resource, String filename) throws IOException {
+        Path file = project.resolve(filename);
+        Files.createDirectories(file.getParent());
+        try (var input = resource("verifiers/" + resource)) {
+            Files.copy(input, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private void appendExample(String example, String filename) throws IOException {
+        try (var input = resource("examples/" + example);
+             var output = Files.newOutputStream(project.resolve(filename), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+            output.write('\n');
+            input.transferTo(output);
+        }
+    }
+
+    private InputStream resource(String path) {
+        var input = getClass().getResourceAsStream("/" + path);
+        assertNotNull(input, path);
+        return input;
+    }
+
+    private Path report(String path) {
+        return project.resolve("build/reports").resolve(path);
+    }
+
+    private void assertReportContains(String specification, String... fragments) throws IOException {
+        String log = Files.readString(report(specification + "/verification.log"));
+        for (String fragment : fragments) {
+            assertTrue(log.contains(fragment), () -> "Missing " + fragment + " in " + log);
+        }
+    }
+
+    private static void assertOutputContains(BuildResult result, String... fragments) {
+        for (String fragment : fragments) {
+            assertTrue(result.getOutput().contains(fragment), result::getOutput);
+        }
+    }
+
+    private static void assertVerifiersRegistered(BuildResult result) {
+        assertOutcome(result, ":alliumCheck", NO_SOURCE);
+        assertOutcome(result, ":tlc", NO_SOURCE);
+        assertOutcome(result, ":alloyCheck", NO_SOURCE);
+    }
+
+    private static void assertOutcome(BuildResult result, String taskPath, TaskOutcome expected) {
+        var task = result.task(taskPath);
+        assertNotNull(task, result::getOutput);
+        assertEquals(expected, task.getOutcome(), result::getOutput);
+    }
+}

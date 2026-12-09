@@ -1,0 +1,124 @@
+= Formal Gradle
+:docinfo: shared
+:notitle:
+:nofooter:
+:revnumber!:
+:source-highlighter: rouge
+:toc: left
+:toc-title:
+:icons: font
+:examples-dir: ../../../../plugin/src/integrationTest/resources/examples
+:masthead-image: ../../../../images/formal-elephant.svg
+
+== Setup
+
+Apply the plugins you need in `build.gradle.kts`. Replace `VERSION` with the release version from the
+link:https://plugins.gradle.org/[Gradle Plugin Portal].
+
+[source,kotlin]
+----
+include::{examples-dir}/apply-plugins.gradle.kts[]
+----
+
+=== Tool repositories
+
+Gradle resolves all three verifier distributions from the consumer's repositories and caches them with its other dependencies.
+For public upstreams, add the following to `settings.gradle.kts`. The Ivy repositories map TLC and Allium coordinates
+to the artifacts published on GitHub Releases.
+
+[source,kotlin]
+----
+include::{examples-dir}/tool-repositories.settings.gradle.kts[]
+----
+
+Keep the repositories for the verifier plugins you apply. For an internal Maven mirror serving the JARs, publish
+`tla2tools.jar` as `org.lamport:tla2tools:1.7.4` and mirror `org.alloytools:org.alloytools.alloy.dist:6.2.0`.
+For Allium, mirror the release archives with their original filenames and configure the Ivy base URL as shown below.
+A local Maven or Ivy repository serving those artifacts works with the same dependency declarations.
+
+=== Tool versions
+
+After applying the plugins in the `plugins` block, use `tlaplusTool`, `alloyTool`, or `alliumTool` in `dependencies`
+to replace that tool's default.
+Each configuration expects one distribution. `allium.distribution(version)` selects the archive classifier and extension
+for the platform running Gradle.
+
+[source,kotlin]
+----
+include::{examples-dir}/tool-versions.gradle.kts[]
+----
+
+== Sources and Tasks
+
+[cols="1,2,1,1",options="header"]
+|===
+|Plugin |Sources |Task |Default version
+
+|Allium | `src/main/allium/**/*.allium` | `alliumCheck` | Allium 3.10.0
+|TLA+ | `src/main/tlaplus/**/*.cfg` and sibling `.tla` modules | `tlc` | TLC 1.7.4
+|Alloy | `src/main/alloy/**/*.als` | `alloyCheck` | Alloy 6.2.0
+|===
+
+Run `./gradlew check` to run all applied verifiers, or run a language task individually.
+A task without matching files skips execution.
+Each verifier runs in the specification's containing directory.
+
+=== Allium
+
+The link:https://github.com/juxt/allium-tools[Allium CLI] runs `check` by default and fails on warnings and errors.
+Automatic downloads support macOS and glibc-based Linux on ARM64 and x86-64, and Windows on x86-64.
+Gradle resolves the Allium archive through `alliumTool`. The first run with a new archive verifies it against the asset's
+SHA-256 digest in GitHub's release metadata and stores the launcher under `build/tools/allium/<version>`.
+An offline run can reuse a cached archive and its verified launcher.
+
+With the Ivy repository above, set `formal.allium.downloadBaseUrl=https://artifacts.example.com/allium` in
+`gradle.properties` to use the mirror for both the archive and its checksum. If you configure the Ivy URL separately,
+set `allium.downloadBaseUrl` to its matching checksum base in `build.gradle.kts`. This example uses the project-local
+`allium-mirror` directory when the property is unset.
+
+[source,kotlin]
+----
+include::{examples-dir}/allium-mirror.gradle.kts[]
+----
+
+The Ivy repository and checksum lookup append `v<version>/<release archive filename>` to the base URL.
+Supply the archive's SHA-256 checksum in the mirror's `X-Checksum-Sha256` response header or alongside the archive
+as `<release archive filename>.sha256`.
+The sidecar can contain just the hexadecimal digest or a `sha256sum` output line. A `file:` mirror with a sidecar
+can supply a fresh archive with `--offline`.
+
+=== TLA+
+
+Gradle resolves the link:https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4[TLC 1.7.4 release] by default.
+
+Pair each model configuration with a same-named module in the same directory, for example
+`Counter.cfg` and `Counter.tla`. Supporting modules can live alongside them.
+TLC state data goes under the report directory, and counterexample output is captured in the log.
+
+=== Alloy
+
+Gradle resolves the link:https://central.sonatype.com/artifact/org.alloytools/org.alloytools.alloy.dist/6.2.0[Alloy 6.2.0 distribution JAR].
+
+Alloy executes the model's commands. Use an explicit `expect 0` on a `check` to fail
+verification when the analyzer finds a counterexample. Use `expect 1` when you expect an instance.
+You can exclude helper modules from task discovery while continuing to import them in other models.
+
+== Configure Sources
+
+Set `sourceDirectory`, `includes`, or `excludes` on the `allium`, `tlaplus`, or `alloy` extension
+to change which files are checked. Include and exclude patterns are relative to the source directory.
+
+[source,kotlin]
+----
+include::{examples-dir}/source-overrides.gradle.kts[]
+----
+
+== Reports
+
+Each task writes under `build/reports/allium`, `build/reports/tlaplus`, or `build/reports/alloy`.
+For example, `src/main/alloy/orders/Orders.als` has a log at
+`build/reports/alloy/orders/Orders.als/verification.log`. Any Alloy solutions and execution receipt sit
+in the adjacent `results` directory. Each run refreshes its language's reports.
+
+A nonzero verifier exit fails the task and prints the path to the corresponding log.
+Use Gradle's `--continue` flag to run the other language tasks after a failure.
