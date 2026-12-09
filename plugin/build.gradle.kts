@@ -1,6 +1,7 @@
 import org.gradle.plugin.compatibility.compatibility
 
 plugins {
+    id("org.gradle.plugin-compatibility") version "1.1.0"
     id("com.gradle.plugin-publish") version "2.2.1"
 }
 
@@ -35,8 +36,13 @@ testing {
                     val checkout = rootProject.layout.projectDirectory
                     systemProperty("formalGradleCheckoutDir", checkout.asFile.absolutePath)
                     systemProperty("formalGradleVersion", project.version.toString())
+                    inputs.dir(checkout.dir("formal-verification-support/src/main"))
                     inputs.files(
                         checkout.file("settings.gradle.kts"),
+                        checkout.file("build.gradle.kts"),
+                        checkout.file(".editorconfig"),
+                        checkout.file("formal-verification-support/build.gradle.kts"),
+                        checkout.file("config/spotless/xml.prefs"),
                         checkout.file("docs/build.gradle.kts"),
                         layout.projectDirectory.file("build.gradle.kts")
                     )
@@ -45,6 +51,19 @@ testing {
         }
     }
 }
+
+val pluginVersionFile = tasks.register<WriteProperties>("writePluginVersion") {
+    destinationFile.set(layout.buildDirectory.file("generated/plugin-version/plugin.properties"))
+    property("version", project.version.toString())
+}
+
+tasks.processResources {
+    from(pluginVersionFile) {
+        into("META-INF/formal-gradle")
+    }
+}
+
+tasks.test { systemProperty("formalGradleVersion", project.version.toString()) }
 
 tasks.check {
     dependsOn(testing.suites.named("integrationTest"))
@@ -71,6 +90,13 @@ gradlePlugin {
                     configurationCache = true
                 }
             }
+        }
+        create("testSupport") {
+            id = "io.github.rahulsom.formal.test-support"
+            implementationClass = "com.github.rahulsom.formal.ConformanceTestPlugin"
+            displayName = "Formal Gradle Test Support"
+            description = "Adds matching formal-verification support to Java tests"
+            tags.set(listOf("formal-verification", "testing"))
         }
         create("allium") {
             id = "io.github.rahulsom.formal.allium"

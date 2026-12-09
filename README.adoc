@@ -44,8 +44,43 @@ Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A succ
 the rendered guide to the repository's GitHub Pages site.
 
 Add `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` as repository Actions secrets using credentials from the
-Gradle Plugin Portal. Pushing a stable SemVer tag such as `v1.2.3` publishes all three `io.github.rahulsom.formal`
-plugins as version `1.2.3` after the build matrix passes. The first submission goes through Portal review.
+Gradle Plugin Portal. Pushing a stable SemVer tag such as `v1.2.3` publishes all four `io.github.rahulsom.formal`
+plugins as version `1.2.3` after the build matrix passes and the matching signed support library is downloadable from Maven Central.
+The first submission goes through Portal review.
+
+Successful pushes to `main` publish `io.github.rahulsom:formal-verification-support:0.1.0-SNAPSHOT` to the Sonatype snapshot repository through Waena, matching Pulpogato.
+A stable tag also publishes `io.github.rahulsom:formal-verification-support` at that version through Waena `0.29.0`, using its root and published plugins as in Pulpogato.
+Waena generates the sources and Javadoc artifacts and POM metadata, signs the publication, stages the Maven repository, and deploys to Maven Central and GitHub Packages.
+Configure the Actions secrets `ORG_GRADLE_PROJECT_SONATYPEUSERNAME`, `ORG_GRADLE_PROJECT_SONATYPEPASSWORD`, `ORG_GRADLE_PROJECT_SIGNINGKEY`, and `ORG_GRADLE_PROJECT_SIGNINGPASSWORD` before releasing.
+The workflow supplies GitHub Packages credentials through its token with `packages: write` permission.
+No credentials are required for checks or composite consumers.
+Publishing uses the Gradle 9 wrapper; Gradle 8 builds retain standard Maven publications for composite and repository consumers.
+To inspect a release locally without contacting publication services, run:
+
+[source,shell]
+----
+./gradlew :formal-verification-support:publishNebulaPublicationToLocalRepository -PreleaseVersion=0.1.0 -PwaenaConfigureRemotePublishing=false
+----
+
+The repository is written under `build/repos/releases`.
+This command stages artifacts locally; it does not publish them remotely.
+
+==== Recover a failed release
+
+Release builds save the signed Maven repository as the `support-release` Actions artifact for 90 days before publishing to GitHub Packages.
+Central deployment runs in a separate job using that repository, and plugin publication waits for all support artifacts and signatures to be downloadable from Central with matching SHA-256 digests.
+If Central fails or times out, use Actions' *Re-run failed jobs* on the original Build run.
+This retries Central without rebuilding, re-signing, or repeating successful GitHub Packages publication.
+If the original deployment completed despite a timeout, recovery detects the matching files and skips redeployment.
+Partially propagated releases are allowed time to become available; conflicting bytes block the release.
+
+For a separate Central retry, run the link:.github/workflows/publish-central.yml[Publish support to Maven Central] workflow manually with the original release tag and Build run ID.
+It verifies the source workflow and release commit, downloads the original signed repository, and deploys only if the release is absent.
+After that workflow succeeds, re-run failed jobs in the original Build run to resume plugin publication.
+The manual workflow does not publish plugins or GitHub Packages.
+Keep the original build artifact until recovery is complete; recovery fails if it is missing or expired.
+If Central still shows an in-progress deployment, wait for it to finish or resolve that deployment in the Central Portal before retrying an absent release.
+Snapshots from `main` do not gate tag releases.
 
 === Try a local plugin checkout
 
@@ -53,6 +88,28 @@ To test changes to Formal Gradle in another project, place this checkout next to
 Add the link:plugin/src/integrationTest/resources/examples/include-build.settings.gradle.kts[included-build settings] at the top
 of the consumer's `settings.gradle.kts`. Apply the link:plugin/src/integrationTest/resources/examples/apply-local-plugins.gradle.kts[plugin IDs without versions]
 in `build.gradle.kts` and use the verifier repositories from the user guide.
+The top-level `includeBuild` in that example also substitutes the support library; the `pluginManagement` entry handles plugin resolution.
+
+== Verification Support
+
+The `formal-verification-support` subproject is a Java 17 library independent of Gradle and JUnit.
+It reads TLC plain-text dumps and TSV state tables exported by Alloy or Allium.
+In Java projects, each verifier plugin adds the support library to `testImplementation` at its own version by default.
+An explicit dependency version overrides that preference.
+It does not define application policy, generate model exports, or provide a complete TLA+ value parser.
+See the user guide for the supported formats and streaming API.
+
+[source,shell]
+----
+./gradlew :formal-verification-support:check
+----
+
+A composite invocation substitutes the library as well as the plugins:
+
+[source,shell]
+----
+./gradlew --include-build /path/to/formal-gradle check
+----
 
 == Implementation Details
 

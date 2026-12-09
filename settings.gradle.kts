@@ -1,2 +1,2 @@
 rootProject.name = "formal-gradle"
-include("plugin", "docs")
+include("plugin", "docs", "formal-verification-support")

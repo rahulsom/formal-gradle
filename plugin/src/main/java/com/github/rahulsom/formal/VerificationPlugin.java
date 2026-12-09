@@ -32,6 +32,7 @@ abstract class VerificationPlugin implements Plugin<Project> {
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply(LifecycleBasePlugin.class);
+        project.getPluginManager().apply(ConformanceTestPlugin.class);
         Class<? extends VerificationExtension> extensionType =
                 tool == VerificationTask.Tool.ALLIUM ? AlliumExtension.class : VerificationExtension.class;
         VerificationExtension extension = project.getExtensions().create(name, extensionType);

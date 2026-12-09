@@ -49,7 +49,7 @@ class VerificationPluginTest {
     }
 
     @Test
-    void loadsPluginsFromAnIncludedBuildAndFromPublishedMarkers() throws IOException {
+    void loadsPluginsAndSupportFromAnIncludedBuildAndPublishedArtifacts() throws IOException {
         String pluginVersion = System.getProperty("formalGradleVersion");
         Path checkout = Path.of(System.getProperty("formalGradleCheckoutDir"));
         Path includedBuild = Files.createDirectory(project.resolveSibling("formal-gradle"));
@@ -58,20 +58,32 @@ class VerificationPluginTest {
         Files.copy(checkout.resolve("settings.gradle.kts"), includedBuild.resolve("settings.gradle.kts"));
         Files.copy(checkout.resolve("plugin/build.gradle.kts"), pluginBuild.resolve("build.gradle.kts"));
         Files.copy(checkout.resolve("docs/build.gradle.kts"), docsBuild.resolve("build.gradle.kts"));
-        Path sources = checkout.resolve("plugin/src/main");
-        try (var paths = Files.walk(sources)) {
-            for (Path source : paths.filter(Files::isRegularFile).toList()) {
-                Path copy = includedBuild.resolve(checkout.relativize(source));
-                Files.createDirectories(copy.getParent());
-                Files.copy(source, copy);
+        Files.copy(checkout.resolve("build.gradle.kts"), includedBuild.resolve("build.gradle.kts"));
+        Files.copy(checkout.resolve(".editorconfig"), includedBuild.resolve(".editorconfig"));
+        var formattingConfig = includedBuild.resolve("config/spotless/xml.prefs");
+        Files.createDirectories(formattingConfig.getParent());
+        Files.copy(checkout.resolve("config/spotless/xml.prefs"), formattingConfig);
+        var supportBuild = Files.createDirectories(includedBuild.resolve("formal-verification-support"));
+        Files.copy(
+                checkout.resolve("formal-verification-support/build.gradle.kts"),
+                supportBuild.resolve("build.gradle.kts"));
+        for (var module : List.of("plugin", "formal-verification-support")) {
+            try (var paths = Files.walk(checkout.resolve(module + "/src/main"))) {
+                for (var source : paths.filter(Files::isRegularFile).toList()) {
+                    var copy = includedBuild.resolve(checkout.relativize(source));
+                    Files.createDirectories(copy.getParent());
+                    Files.copy(source, copy);
+                }
             }
         }
 
         try (var settings = resource("examples/include-build.settings.gradle.kts")) {
             Files.copy(settings, project.resolve("settings.gradle.kts"), StandardCopyOption.REPLACE_EXISTING);
         }
-        BuildResult local = runnerFor(project, "check").build();
+        useSupportLibrary(false);
+        BuildResult local = runnerFor(project, "check", "verifyStates").build();
         assertVerifiersRegistered(local);
+        assertOutcome(local, ":verifyStates", SUCCESS);
 
         @Language("kotlin")
         String fixturePublication = """
@@ -86,11 +98,27 @@ class VerificationPluginTest {
             }
             """;
         Files.writeString(pluginBuild.resolve("build.gradle.kts"), fixturePublication, StandardOpenOption.APPEND);
+        Files.writeString(
+                supportBuild.resolve("build.gradle.kts"),
+                fixturePublication.replace(
+                        "layout.buildDirectory.dir(\"fixture-plugin-repository\")",
+                        "rootProject.layout.buildDirectory.dir(\"fixture-support-repository\")"),
+                StandardOpenOption.APPEND);
         runnerFor(
                         includedBuild,
                         ":plugin:publishAllPublicationsToFixtureRepository",
+                        ":formal-verification-support:publishAllPublicationsToFixtureRepository",
                         "-PreleaseVersion=" + pluginVersion)
                 .build();
+
+        var stagedModule = includedBuild.resolve(
+                "build/fixture-support-repository/io/github/rahulsom/formal-verification-support/" + pluginVersion);
+        try (var files = Files.walk(includedBuild)) {
+            var poms = files.filter(path -> path.toString().endsWith(".pom")).toList();
+            assertTrue(
+                    poms.stream().anyMatch(path -> path.getParent().equals(stagedModule)),
+                    () -> "Missing publication under " + stagedModule + "; staged POMs: " + poms);
+        }
 
         @Language("kotlin")
         String publishedConsumerSettings = """
@@ -109,8 +137,42 @@ class VerificationPluginTest {
         }
         appendExample("tool-versions.gradle.kts", "build.gradle.kts");
 
-        BuildResult published = runnerFor(project, "check", "--offline").build();
+        useSupportLibrary(true);
+        BuildResult published =
+                runnerFor(project, "clean", "check", "verifyStates").build();
         assertVerifiersRegistered(published);
+        assertOutcome(published, ":verifyStates", SUCCESS);
+        assertOutcome(runnerFor(project, "verifyStates", "--offline").build(), ":verifyStates", SUCCESS);
+        runnerFor(
+                        includedBuild,
+                        ":formal-verification-support:publishAllPublicationsToFixtureRepository",
+                        "-PreleaseVersion=0.0.1")
+                .build();
+        Files.writeString(
+                project.resolve("build.gradle.kts"),
+                "\ndependencies { testImplementation(\"io.github.rahulsom:formal-verification-support:0.0.1\") }\n",
+                StandardOpenOption.APPEND);
+        var overridden = runnerFor(
+                        project,
+                        "verifyStates",
+                        "dependencyInsight",
+                        "--configuration",
+                        "testRuntimeClasspath",
+                        "--dependency",
+                        "formal-verification-support")
+                .build();
+        assertOutcome(overridden, ":verifyStates", SUCCESS);
+        assertTrue(
+                overridden
+                        .getOutput()
+                        .replace("\r\n", "\n")
+                        .contains("io.github.rahulsom:formal-verification-support:0.0.1\n"),
+                overridden::getOutput);
+        var pom = Files.readString(supportBuild.resolve("build/publications/nebula/pom-default.xml"));
+        assertTrue(pom.contains("<groupId>io.github.rahulsom</groupId>"), pom);
+        assertTrue(pom.contains("<artifactId>formal-verification-support</artifactId>"), pom);
+        assertFalse(pom.contains("<artifactId>gradle-api</artifactId>"), pom);
+        assertFalse(pom.contains("<artifactId>junit"), pom);
     }
 
     @Test
@@ -420,6 +482,29 @@ class VerificationPluginTest {
         } finally {
             proxy.stop(0);
         }
+    }
+
+    private void useSupportLibrary(boolean published) throws IOException {
+        var buildFile = project.resolve("build.gradle.kts");
+        var build = Files.readString(buildFile).replace("plugins {", "plugins {\n    java");
+        var repository = published ? "maven { url = uri(\"../formal-gradle/build/fixture-support-repository\") }" : "";
+        @Language("kotlin")
+        String support = """
+
+            repositories {
+                %s
+                mavenCentral()
+            }
+            // The fixture uses JavaExec to exercise the test classpath without a test framework.
+            tasks.test { enabled = false }
+            tasks.register<JavaExec>("verifyStates") {
+                dependsOn(tasks.testClasses)
+                classpath = sourceSets.test.get().runtimeClasspath
+                mainClass.set("SupportSmoke")
+            }
+            """.formatted(repository);
+        Files.writeString(buildFile, build + support);
+        fixture("SupportSmoke.java", "src/test/java/SupportSmoke.java");
     }
 
     private void useUpstreamRepositories() throws IOException {
