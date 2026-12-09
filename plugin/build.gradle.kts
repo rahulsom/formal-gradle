@@ -45,6 +45,11 @@ testing {
 
 tasks.check {
     dependsOn(testing.suites.named("integrationTest"))
+    dependsOn(tasks.javadoc)
+}
+
+tasks.javadoc {
+    (options as StandardJavadocDocletOptions).addBooleanOption("Werror", true)
 }
 
 java {

@@ -33,60 +33,157 @@ import org.gradle.api.tasks.TaskAction;
 import org.gradle.process.ExecOperations;
 import org.gradle.work.DisableCachingByDefault;
 
+/**
+ * Runs a verifier for each selected specification and captures output in per-specification reports.
+ * Language plugins supply the task's conventions and always rerun verification when sources are present.
+ * Each process runs in its specification's directory; nonzero exits fail the task after all specifications run.
+ */
 @DisableCachingByDefault(because = "Verification runs external tools")
 public abstract class VerificationTask extends DefaultTask {
     private static final Pattern MAJOR_MINOR_VERSION = Pattern.compile("^(\\d+)\\.(\\d+)");
 
+    /** Selects the launcher provisioning and generated arguments for a verification language. */
     public enum Tool {
-        ALLIUM, TLC, ALLOY
+        /** Checks Allium specifications with the Allium CLI. */
+        ALLIUM,
+        /** Checks TLA+ models by pairing each configuration with its sibling module. */
+        TLC,
+        /** Executes the commands declared in an Alloy model. */
+        ALLOY
     }
 
+    /** Creates a task whose managed properties and services are supplied by Gradle. */
+    public VerificationTask() {}
+
+    /**
+     * Selects how the task launches the verifier and constructs its arguments.
+     *
+     * @return the verifier kind supplied by the language plugin
+     */
     @Input
     public abstract Property<Tool> getTool();
 
+    /**
+     * Returns the executable and argument prefix to use instead of a resolved distribution.
+     * The language plugin connects this to {@link VerificationExtension#getCommandLine()}.
+     *
+     * @return the launcher prefix, or an empty list to provision the configured tool
+     */
     @Input
     public abstract ListProperty<String> getCommandLine();
 
+    /**
+     * Controls whether provisioning may retrieve an Allium checksum over the network.
+     * The language plugin sets this from Gradle's offline flag.
+     * Cached verified launchers and file mirrors remain usable offline.
+     *
+     * @return whether the build is offline
+     */
     @Input
     public abstract Property<Boolean> getOffline();
 
+    /**
+     * Returns the checksum repository used when provisioning Allium.
+     * Other verifiers and custom launchers do not use this property.
+     *
+     * @return the optional base URL configured by {@link AlliumExtension#getDownloadBaseUrl()}
+     */
     @Input
     @Optional
     public abstract Property<String> getDownloadBaseUrl();
 
+    /**
+     * Returns the single archive or JAR resolved from the language's tool configuration.
+     * This is unset when using a custom launcher or when no runnable sources require a distribution.
+     *
+     * @return the optional verifier distribution file
+     */
     @InputFile
     @Optional
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getToolFile();
 
+    /**
+     * Returns the resolved module version used for Allium provisioning and TLC argument compatibility.
+     * File dependencies supply an empty version; Allium provisioning requires a release version.
+     *
+     * @return the optional version associated with the resolved tool file
+     */
     @Input
     @Optional
     public abstract Property<String> getToolVersion();
 
+    /**
+     * Returns the local cache for checksum-verified, extracted Allium launchers.
+     * Defaults to {@code build/tools/<language>}; the cache is reusable across verification runs.
+     *
+     * @return the provisioned tool directory
+     */
     @Internal
     public abstract DirectoryProperty getToolDirectory();
 
+    /**
+     * Returns the root used to preserve source-relative paths in reports.
+     * The language plugin connects this to {@link VerificationExtension#getSourceDirectory()}.
+     *
+     * @return the specification source root
+     */
     @Internal
     public abstract DirectoryProperty getSourceDirectory();
 
+    /**
+     * Returns files selected by the extension's language, include, and exclude patterns.
+     * An empty collection skips the task; TLC configurations require a same-named sibling {@code .tla} file.
+     *
+     * @return the specification files to verify
+     */
     @InputFiles
     @SkipWhenEmpty
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getSpecifications();
 
+    /**
+     * Returns the report root, which is cleared before each verification run.
+     * Defaults to {@code build/reports/<language>}; each source-relative specification path becomes
+     * a directory containing {@code verification.log} and any verifier-specific results or state files.
+     *
+     * @return the verification report directory
+     */
     @OutputDirectory
     public abstract DirectoryProperty getReportDirectory();
 
+    /**
+     * Provides process execution without retaining a project reference during task execution.
+     *
+     * @return Gradle's injected process execution service
+     */
     @Inject
     protected abstract ExecOperations getExecOperations();
 
+    /**
+     * Provides report cleanup compatible with Gradle's configuration cache.
+     *
+     * @return Gradle's injected file system service
+     */
     @Inject
     protected abstract FileSystemOperations getFileSystemOperations();
 
+    /**
+     * Provides archive access when provisioning a native Allium launcher.
+     *
+     * @return Gradle's injected archive service
+     */
     @Inject
     protected abstract ArchiveOperations getArchiveOperations();
 
+    /**
+     * Verifies specifications in sorted order and records each process's combined output.
+     * Missing TLC modules count as failures without launching TLC for those configurations.
+     *
+     * @throws IOException if provisioning or report file operations fail
+     * @throws GradleException if provisioning fails or any specification fails verification
+     */
     @TaskAction
     public void verify() throws IOException {
         Path sourceDirectory = getSourceDirectory().get().getAsFile().toPath();
