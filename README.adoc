@@ -43,13 +43,16 @@ Run `gh actions-lock` after changing action versions to refresh the workflow dep
 Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A successful build on `main` deploys
 the rendered guide to the repository's GitHub Pages site.
 
-Add `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` as repository Actions secrets using credentials from the
-Gradle Plugin Portal. Pushing a stable SemVer tag such as `v1.2.3` publishes all four `io.github.rahulsom.formal`
-plugins as version `1.2.3` after the build matrix passes and the matching signed support library is downloadable from Maven Central.
+Add `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` as repository Actions secrets using credentials from the Gradle Plugin Portal.
+Pushing a stable SemVer tag such as `v1.2.3` or an RC tag such as `v1.2.3-rc.1` publishes all four `io.github.rahulsom.formal` plugins at that version without the `v` prefix after the build matrix passes and the matching signed support library is downloadable from Maven Central.
 The first submission goes through Portal review.
+RC versions use the same signed publication and Central availability checks as stable releases.
+For example, `gh release create --generate-notes --prerelease v1.2.3-rc.1` creates a release candidate from the default branch.
+The tag must include the workflow changes; an existing tag is not retriggered when `main` changes.
+Create the next RC tag after merging a workflow fix rather than moving a published tag.
 
 Successful pushes to `main` publish `io.github.rahulsom:formal-verification-support:0.1.0-SNAPSHOT` to the Sonatype snapshot repository through Waena, matching Pulpogato.
-A stable tag also publishes `io.github.rahulsom:formal-verification-support` at that version through Waena `0.29.0`, using its root and published plugins as in Pulpogato.
+A stable or RC tag also publishes `io.github.rahulsom:formal-verification-support` at that version through Waena `0.29.0`, using its root and published plugins as in Pulpogato.
 Waena generates the sources and Javadoc artifacts and POM metadata, signs the publication, stages the Maven repository, and deploys to Maven Central and GitHub Packages.
 Configure the Actions secrets `ORG_GRADLE_PROJECT_SONATYPEUSERNAME`, `ORG_GRADLE_PROJECT_SONATYPEPASSWORD`, `ORG_GRADLE_PROJECT_SIGNINGKEY`, and `ORG_GRADLE_PROJECT_SIGNINGPASSWORD` before releasing.
 The workflow supplies GitHub Packages credentials through its token with `packages: write` permission.

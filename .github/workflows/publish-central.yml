@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       release-tag:
-        description: "Original stable release tag (for example v0.1.0)"
+        description: "Original stable or RC release tag (for example v0.1.0-rc.1)"
         required: true
         type: string
       artifact-run-id:
