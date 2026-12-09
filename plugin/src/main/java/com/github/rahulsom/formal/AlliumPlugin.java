@@ -7,7 +7,6 @@ package com.github.rahulsom.formal;
 public class AlliumPlugin extends VerificationPlugin {
     /** Creates the plugin for Allium specification checks. */
     public AlliumPlugin() {
-        super("allium", "alliumCheck", "Checks Allium specifications.", "**/*.allium",
-            VerificationTask.Tool.ALLIUM);
+        super("allium", "alliumCheck", "Checks Allium specifications.", "**/*.allium", VerificationTask.Tool.ALLIUM);
     }
 }

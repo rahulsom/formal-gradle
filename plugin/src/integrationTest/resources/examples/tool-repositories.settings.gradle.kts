@@ -14,8 +14,10 @@ dependencyResolutionManagement {
         exclusiveContent {
             forRepository {
                 ivy {
-                    url = uri(providers.gradleProperty("formal.allium.downloadBaseUrl")
-                        .orElse("https://github.com/juxt/allium-tools/releases/download").get())
+                    url = uri(
+                        providers.gradleProperty("formal.allium.downloadBaseUrl")
+                            .orElse("https://github.com/juxt/allium-tools/releases/download").get()
+                    )
                     patternLayout { artifact("v[revision]/[artifact]-[classifier].[ext]") }
                     metadataSources { artifact() }
                 }

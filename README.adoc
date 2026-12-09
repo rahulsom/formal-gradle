@@ -9,13 +9,19 @@ https://rahulsom.github.io/formal-gradle/[User guide] · link:docs/src/docs/asci
 == Development Setup
 
 Use JDK 17 or newer and the Gradle wrapper.
+Formatting HTML and YAML also requires Node.js 24 and npm on your PATH.
 
 [source,shell]
 ----
-./gradlew :plugin:build :docs:build
+./gradlew build
 ----
 
 The build compiles the plugins and runs Gradle's plugin validation, unit tests, and TestKit integration tests.
+Spotless checks Java, Gradle Kotlin DSL (including guide examples), JSON, YAML, HTML, XML/SVG, and AsciiDoc formatting during `check`.
+It also normalizes whitespace in repository configuration and formal-verification fixtures.
+Run `./gradlew spotlessApply` to apply formatting or `./gradlew spotlessCheck` to check it.
+The `.editorconfig` records editor defaults, and `.gitattributes` keeps line endings consistent across platforms.
+Generated build outputs, binary files, and Gradle wrapper scripts are excluded from formatting.
 Run `./gradlew :plugin:test` to test plugin behavior without downloading verifiers.
 Run `./gradlew :plugin:integrationTest` to resolve real verifiers from GitHub and Maven Central into temporary consumer
 builds and run them against passing and failing specifications. `./gradlew :plugin:check` runs both suites.

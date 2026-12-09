@@ -57,7 +57,7 @@ record AlliumDistribution(String classifier, String extension, String executable
             return allium("x86_64-pc-windows-msvc");
         }
         throw new GradleException("No bundled Allium distribution for " + osName + " " + osArch
-            + ". Configure allium.commandLine to use a local launcher.");
+                + ". Configure allium.commandLine to use a local launcher.");
     }
 
     private static AlliumDistribution allium(String classifier) {
@@ -76,34 +76,50 @@ record AlliumDistribution(String classifier, String extension, String executable
     URI downloadUri(String baseUrl, String version) {
         if (!version.matches("[0-9A-Za-z][0-9A-Za-z._+-]*")) {
             throw new GradleException("Expected a versioned Allium release on alliumTool. "
-                + "Use allium.commandLine for a local executable.");
+                    + "Use allium.commandLine for a local executable.");
         }
         URI base = URI.create(baseUrl.endsWith("/") ? baseUrl : baseUrl + "/");
-        if (!base.isAbsolute() || !List.of("https", "http", "file").contains(base.getScheme().toLowerCase(Locale.ROOT))
-            || base.isOpaque() || base.getUserInfo() != null || base.getQuery() != null || base.getFragment() != null) {
+        if (!base.isAbsolute()
+                || !List.of("https", "http", "file").contains(base.getScheme().toLowerCase(Locale.ROOT))
+                || base.isOpaque()
+                || base.getUserInfo() != null
+                || base.getQuery() != null
+                || base.getFragment() != null) {
             throw new GradleException("allium.downloadBaseUrl must be an absolute HTTPS, HTTP, or file repository URL "
-                + "without credentials, a query, or a fragment.");
+                    + "without credentials, a query, or a fragment.");
         }
         return base.resolve("v" + version + "/" + fileName());
     }
 
-    Path provision(Path archive, String version, Path toolDirectory, String baseUrl, boolean offline,
-                   ArchiveOperations archives, Logger logger) throws IOException {
+    Path provision(
+            Path archive,
+            String version,
+            Path toolDirectory,
+            String baseUrl,
+            boolean offline,
+            ArchiveOperations archives,
+            Logger logger)
+            throws IOException {
         URI url = downloadUri(baseUrl, version);
         String actual = archiveChecksum(archive);
-        Path launcher = toolDirectory.resolve(version).resolve(fileName() + ".unpacked").resolve(actual)
-            .resolve(executable);
+        Path launcher = toolDirectory
+                .resolve(version)
+                .resolve(fileName() + ".unpacked")
+                .resolve(actual)
+                .resolve(executable);
         if (Files.isRegularFile(launcher)) {
             return launcher;
         }
         if (offline && !"file".equalsIgnoreCase(url.getScheme())) {
-            throw new GradleException("The checksum for " + fileName() + " " + version
-                + " is not available for an offline build. Run once online, use a file mirror, or configure commandLine.");
+            throw new GradleException(
+                    "The checksum for " + fileName() + " " + version
+                            + " is not available for an offline build. Run once online, use a file mirror, or configure commandLine.");
         }
 
         logger.lifecycle("Verifying Allium {} checksum from {}", version, url);
         String expected = url.equals(downloadUri(DEFAULT_DOWNLOAD_BASE_URL, version))
-            ? githubChecksum(version) : mirrorChecksum(url);
+                ? githubChecksum(version)
+                : mirrorChecksum(url);
         if (!actual.equals(expected)) {
             throw new IOException("SHA-256 mismatch for " + url + ": expected " + expected + ", got " + actual);
         }
@@ -136,7 +152,8 @@ record AlliumDistribution(String classifier, String extension, String executable
         try {
             int status = connection.getResponseCode();
             if (status != HttpURLConnection.HTTP_OK) {
-                throw new IOException("Could not read Allium release metadata from " + release + " (HTTP " + status + ")");
+                throw new IOException(
+                        "Could not read Allium release metadata from " + release + " (HTTP " + status + ")");
             }
             try (var reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
                 return checksumFromGitHubRelease(reader, release);
@@ -156,8 +173,10 @@ record AlliumDistribution(String classifier, String extension, String executable
 
         if (metadata instanceof Map<?, ?> release && release.get("assets") instanceof List<?> assets) {
             for (Object item : assets) {
-                if (item instanceof Map<?, ?> asset && fileName().equals(asset.get("name"))
-                    && asset.get("digest") instanceof String digest && digest.startsWith("sha256:")) {
+                if (item instanceof Map<?, ?> asset
+                        && fileName().equals(asset.get("name"))
+                        && asset.get("digest") instanceof String digest
+                        && digest.startsWith("sha256:")) {
                     return validateChecksum(digest.substring("sha256:".length()), releaseUri.toString());
                 }
             }
@@ -206,7 +225,8 @@ record AlliumDistribution(String classifier, String extension, String executable
         var files = extension.equals("zip") ? archives.zipTree(download.toFile()) : archives.tarTree(download.toFile());
         Path staged = Files.createTempFile(launcher.getParent(), "launcher-", ".tmp");
         try {
-            var matches = files.matching(pattern -> pattern.include("**/" + executable)).getFiles();
+            var matches = files.matching(pattern -> pattern.include("**/" + executable))
+                    .getFiles();
             if (matches.size() != 1) {
                 throw new IOException("Expected one " + executable + " in " + fileName());
             }

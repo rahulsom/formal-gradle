@@ -26,7 +26,9 @@ class VerificationPluginDefaultsTest {
     @BeforeEach
     void createProject() throws IOException {
         projectDirectory = projectDirectory.toRealPath();
-        project = ProjectBuilder.builder().withProjectDir(projectDirectory.toFile()).build();
+        project = ProjectBuilder.builder()
+                .withProjectDir(projectDirectory.toFile())
+                .build();
     }
 
     @ParameterizedTest
@@ -37,12 +39,17 @@ class VerificationPluginDefaultsTest {
         var task = (VerificationTask) project.getTasks().getByName(taskName);
         var check = project.getTasks().getByName("check");
 
-        assertEquals(project.getLayout().getProjectDirectory().dir("src/main/" + language),
-            extension.getSourceDirectory().get());
+        assertEquals(
+                project.getLayout().getProjectDirectory().dir("src/main/" + language),
+                extension.getSourceDirectory().get());
         assertEquals(List.of("**/" + pattern), extension.getIncludes().get());
         assertEquals(List.of(), extension.getCommandLine().get());
-        assertEquals(project.getLayout().getBuildDirectory().dir("reports/" + language).get(),
-            task.getReportDirectory().get());
+        assertEquals(
+                project.getLayout()
+                        .getBuildDirectory()
+                        .dir("reports/" + language)
+                        .get(),
+                task.getReportDirectory().get());
         assertTrue(check.getTaskDependencies().getDependencies(check).contains(task));
         var distribution = project.getConfigurations().getByName(language + "Tool");
         assertTrue(distribution.isCanBeResolved());
@@ -58,7 +65,8 @@ class VerificationPluginDefaultsTest {
         write("models/selected/Readme.txt");
         write("models/other/Outside.als");
 
-        var matching = VerifierSources.matching(directory, "**/*.als", List.of("selected/**"), List.of("**/Ignored.als"));
+        var matching =
+                VerifierSources.matching(directory, "**/*.als", List.of("selected/**"), List.of("**/Ignored.als"));
 
         assertEquals(Set.of(selected.toFile()), matching.getFiles());
     }
@@ -74,14 +82,18 @@ class VerificationPluginDefaultsTest {
     }
 
     private boolean needsTlcJar() {
-        return project.getProviders().of(VerifierSources.class, spec -> {
-            var parameters = spec.getParameters();
-            parameters.getDirectory().set(project.getLayout().getProjectDirectory().dir("models"));
-            parameters.getFilePattern().set("**/*.cfg");
-            parameters.getIncludes().set(List.of("**"));
-            parameters.getExcludes().set(List.of());
-            parameters.getRequiresTlcModule().set(true);
-        }).get();
+        return project.getProviders()
+                .of(VerifierSources.class, spec -> {
+                    var parameters = spec.getParameters();
+                    parameters
+                            .getDirectory()
+                            .set(project.getLayout().getProjectDirectory().dir("models"));
+                    parameters.getFilePattern().set("**/*.cfg");
+                    parameters.getIncludes().set(List.of("**"));
+                    parameters.getExcludes().set(List.of());
+                    parameters.getRequiresTlcModule().set(true);
+                })
+                .get();
     }
 
     private Path write(String path) throws IOException {

@@ -35,8 +35,11 @@ testing {
                     val checkout = rootProject.layout.projectDirectory
                     systemProperty("formalGradleCheckoutDir", checkout.asFile.absolutePath)
                     systemProperty("formalGradleVersion", project.version.toString())
-                    inputs.files(checkout.file("settings.gradle.kts"), checkout.file("docs/build.gradle.kts"),
-                        layout.projectDirectory.file("build.gradle.kts"))
+                    inputs.files(
+                        checkout.file("settings.gradle.kts"),
+                        checkout.file("docs/build.gradle.kts"),
+                        layout.projectDirectory.file("build.gradle.kts")
+                    )
                 }
             }
         }

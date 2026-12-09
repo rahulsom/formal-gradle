@@ -16,7 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class AlliumDistributionTest {
     private static final AlliumDistribution DISTRIBUTION =
-        new AlliumDistribution("aarch64-apple-darwin", "tar.gz", "allium");
+            new AlliumDistribution("aarch64-apple-darwin", "tar.gz", "allium");
     private static final URI RELEASE = AlliumDistribution.githubRelease(AlliumDistribution.VERSION);
 
     @ParameterizedTest
@@ -36,8 +36,9 @@ class AlliumDistributionTest {
     @Test
     void usesTheSelectedVersionAndHostClassifierInTheDependency() {
         assertEquals("org.juxt:allium:3.9.0:aarch64-apple-darwin@tar.gz", DISTRIBUTION.dependencyNotation("3.9.0"));
-        assertEquals("org.juxt:allium:3.9.0:x86_64-pc-windows-msvc@zip",
-            AlliumDistribution.forPlatform("Windows 11", "amd64").dependencyNotation("3.9.0"));
+        assertEquals(
+                "org.juxt:allium:3.9.0:x86_64-pc-windows-msvc@zip",
+                AlliumDistribution.forPlatform("Windows 11", "amd64").dependencyNotation("3.9.0"));
     }
 
     @ParameterizedTest
@@ -51,26 +52,31 @@ class AlliumDistributionTest {
     @ParameterizedTest
     @ValueSource(strings = {"https://mirror.example/artifacts", "https://mirror.example/artifacts/"})
     void appendsTheVersionAndArchiveToTheBaseUrl(String baseUrl) {
-        assertEquals(URI.create("https://mirror.example/artifacts/v" + AlliumDistribution.VERSION
-            + "/allium-aarch64-apple-darwin.tar.gz"), DISTRIBUTION.downloadUri(baseUrl, AlliumDistribution.VERSION));
+        assertEquals(
+                URI.create("https://mirror.example/artifacts/v" + AlliumDistribution.VERSION
+                        + "/allium-aarch64-apple-darwin.tar.gz"),
+                DISTRIBUTION.downloadUri(baseUrl, AlliumDistribution.VERSION));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {
-        "relative/mirror",
-        "ftp://mirror.example/allium",
-        "https://user@mirror.example/allium",
-        "https://mirror.example/allium?channel=release",
-        "https://mirror.example/allium#release"
-    })
+    @ValueSource(
+            strings = {
+                "relative/mirror",
+                "ftp://mirror.example/allium",
+                "https://user@mirror.example/allium",
+                "https://mirror.example/allium?channel=release",
+                "https://mirror.example/allium#release"
+            })
     void rejectsInvalidMirrorUrls(String baseUrl) {
-        var error = assertThrows(GradleException.class, () -> DISTRIBUTION.downloadUri(baseUrl, AlliumDistribution.VERSION));
+        var error = assertThrows(
+                GradleException.class, () -> DISTRIBUTION.downloadUri(baseUrl, AlliumDistribution.VERSION));
         assertTrue(error.getMessage().contains("allium.downloadBaseUrl"));
     }
 
     @Test
     void selectsTheChecksumForTheExactAsset() throws IOException {
-        @Language("JSON") String metadata = """
+        @Language("JSON")
+        String metadata = """
             {"assets": [
                 {"name": "allium-other.tar.gz", "digest": "sha256:%s"},
                 {"name": "allium-aarch64-apple-darwin.tar.gz", "digest": "sha256:%s"}
@@ -81,22 +87,26 @@ class AlliumDistributionTest {
 
     @Test
     void rejectsMetadataWithNoSha256ForTheAsset() {
-        @Language("JSON") String metadata = """
+        @Language("JSON")
+        String metadata = """
             {"assets": [
                 {"name": "allium-aarch64-apple-darwin.tar.gz", "digest": "sha512:abcd"},
                 {"name": "allium-other.tar.gz", "digest": "sha256:%s"}
             ]}
             """.formatted("ab".repeat(32));
-        var error = assertThrows(IOException.class, () -> DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
+        var error = assertThrows(
+                IOException.class, () -> DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
         assertTrue(error.getMessage().contains("No SHA-256 digest for " + DISTRIBUTION.fileName()));
     }
 
     @Test
     void rejectsMalformedDigestsForTheAsset() {
-        @Language("JSON") String metadata = """
+        @Language("JSON")
+        String metadata = """
             {"assets": [{"name": "allium-aarch64-apple-darwin.tar.gz", "digest": "sha256:not-a-hash"}]}
             """;
-        var error = assertThrows(IOException.class, () -> DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
+        var error = assertThrows(
+                IOException.class, () -> DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
         assertTrue(error.getMessage().contains("Invalid SHA-256 checksum"));
     }
 }
