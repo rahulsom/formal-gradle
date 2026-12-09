@@ -91,13 +91,6 @@ gradlePlugin {
                 }
             }
         }
-        create("testSupport") {
-            id = "io.github.rahulsom.formal.test-support"
-            implementationClass = "com.github.rahulsom.formal.ConformanceTestPlugin"
-            displayName = "Formal Gradle Test Support"
-            description = "Adds matching formal-verification support to Java tests"
-            tags.set(listOf("formal-verification", "testing"))
-        }
         create("allium") {
             id = "io.github.rahulsom.formal.allium"
             implementationClass = "com.github.rahulsom.formal.AlliumPlugin"

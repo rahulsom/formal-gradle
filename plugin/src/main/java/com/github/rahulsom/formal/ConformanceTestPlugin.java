@@ -9,7 +9,7 @@ import org.gradle.api.artifacts.ExternalModuleDependency;
 
 /**
  * Adds the support library to Java test classpaths, preferring this plugin's version.
- * Verifier plugins apply this automatically; apply it separately when tests live in another project.
+ * Verifier plugins apply this internally to keep the library version aligned.
  */
 public class ConformanceTestPlugin implements Plugin<Project> {
     /** Creates the conformance-test support plugin. */

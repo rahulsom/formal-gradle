@@ -44,7 +44,7 @@ Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A succ
 the rendered guide to the repository's GitHub Pages site.
 
 Add `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` as repository Actions secrets using credentials from the Gradle Plugin Portal.
-Pushing a stable SemVer tag such as `v1.2.3` or an RC tag such as `v1.2.3-rc.1` publishes all four `io.github.rahulsom.formal` plugins at that version without the `v` prefix after the build matrix passes and the matching signed support library is downloadable from Maven Central.
+Pushing a stable SemVer tag such as `v1.2.3` or an RC tag such as `v1.2.3-rc.1` publishes the three `io.github.rahulsom.formal` verifier plugins at that version without the `v` prefix after the build matrix passes and the matching signed support library is downloadable from Maven Central.
 The first submission goes through Portal review.
 RC versions use the same signed publication and Central availability checks as stable releases.
 For example, `gh release create --generate-notes --prerelease v1.2.3-rc.1` creates a release candidate from the default branch.
@@ -101,6 +101,7 @@ The `formal-verification-support` subproject is a Java 17 library independent of
 It reads TLC plain-text dumps and TSV state tables exported by Alloy or Allium.
 In Java projects, each verifier plugin adds the support library to `testImplementation` at its own version by default.
 An explicit dependency version overrides that preference.
+When tests live in a separate project, add `io.github.rahulsom:formal-verification-support` directly to that project's test dependencies.
 It does not define application policy, generate model exports, or provide a complete TLA+ value parser.
 See the user guide for the supported formats and streaming API.
 

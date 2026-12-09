@@ -132,8 +132,8 @@ It has no dependency on the Gradle API, JUnit, or a verifier distribution.
 Successful pushes to `main` publish `0.1.0-SNAPSHOT` to `https://central.sonatype.com/repository/maven-snapshots/`.
 Stable tags and release candidate tags such as `v0.1.0-rc.1` publish releases to Maven Central and GitHub Packages through Waena.
 Applying a verifier plugin to a Java project automatically adds the library to `testImplementation`, using the plugin's own version as a preference.
-If models live in another project, apply `io.github.rahulsom.formal.test-support` in the project that owns the tests to add the library without registering verifier tasks or solver configurations.
-An explicit dependency version overrides the preference, including when selecting an older release:
+If models live in another project, add the library directly to the project that owns the tests.
+An explicit dependency version also overrides the verifier plugin's preference, including when selecting an older release:
 
 [source,kotlin]
 ----
