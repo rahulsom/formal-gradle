@@ -1,6 +1,6 @@
 = Formal Gradle
 
-image::images/formal-elephant.png[An elephant in a tuxedo,240]
+image::images/formal-elephant.png[An elephant in a tuxedo]
 
 Formal Gradle is a collection of Gradle plugins for working with Allium, TLA+, and Alloy specifications.
 
