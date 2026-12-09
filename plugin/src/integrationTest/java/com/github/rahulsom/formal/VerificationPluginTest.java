@@ -31,8 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class VerificationPluginTest {
-    @TempDir
-    static Path testKitHome;
+    private static final Path TEST_KIT_HOME = Path.of(System.getProperty("formalGradleTestKitHome"));
 
     @TempDir
     Path temporaryDirectory;
@@ -302,8 +301,10 @@ class VerificationPluginTest {
         useUpstreamRepositories();
         fixture("Valid.allium", "src/main/allium/Model.allium");
 
+        Path emptyCache = Files.createTempDirectory(Files.createDirectories(TEST_KIT_HOME), "empty-gradle-cache-");
         BuildResult result = runner("alliumCheck", "--offline")
-            .withTestKitDir(temporaryDirectory.resolve("empty-gradle-cache").toFile()).buildAndFail();
+            .withTestKitDir(emptyCache.toFile())
+            .buildAndFail();
 
         assertOutputContains(result, "org.juxt:allium", "offline mode");
         assertFalse(Files.exists(project.resolve("build/tools")));
@@ -414,10 +415,10 @@ class VerificationPluginTest {
 
     private GradleRunner runnerFor(Path directory, String... arguments) {
         var options = new ArrayList<>(List.of(arguments));
-        options.addAll(List.of("--console=plain", "--max-workers=2"));
+        options.addAll(List.of("--console=plain", "--max-workers=2", "--no-watch-fs"));
         return GradleRunner.create()
             .withProjectDir(directory.toFile())
-            .withTestKitDir(testKitHome.toFile())
+            .withTestKitDir(TEST_KIT_HOME.resolve("shared").toFile())
             .withArguments(options);
     }
 
