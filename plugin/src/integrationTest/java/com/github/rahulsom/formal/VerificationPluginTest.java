@@ -40,8 +40,10 @@ class VerificationPluginTest {
 
     @BeforeEach
     void createConsumer() throws IOException {
-        project = Files.createDirectory(temporaryDirectory.resolve("consumer project")).toRealPath();
-        @Language("kotlin") String settings = "rootProject.name = \"verification-consumer\"\n";
+        project = Files.createDirectory(temporaryDirectory.resolve("consumer project"))
+                .toRealPath();
+        @Language("kotlin")
+        String settings = "rootProject.name = \"verification-consumer\"\n";
         Files.writeString(project.resolve("settings.gradle.kts"), settings);
         appendExample("apply-local-plugins.gradle.kts", "build.gradle.kts");
     }
@@ -71,7 +73,8 @@ class VerificationPluginTest {
         BuildResult local = runnerFor(project, "check").build();
         assertVerifiersRegistered(local);
 
-        @Language("kotlin") String fixturePublication = """
+        @Language("kotlin")
+        String fixturePublication = """
 
             extensions.configure<PublishingExtension> {
                 repositories {
@@ -83,10 +86,14 @@ class VerificationPluginTest {
             }
             """;
         Files.writeString(pluginBuild.resolve("build.gradle.kts"), fixturePublication, StandardOpenOption.APPEND);
-        runnerFor(includedBuild, ":plugin:publishAllPublicationsToFixtureRepository", "-PreleaseVersion=" + pluginVersion)
-            .build();
+        runnerFor(
+                        includedBuild,
+                        ":plugin:publishAllPublicationsToFixtureRepository",
+                        "-PreleaseVersion=" + pluginVersion)
+                .build();
 
-        @Language("kotlin") String publishedConsumerSettings = """
+        @Language("kotlin")
+        String publishedConsumerSettings = """
             pluginManagement {
                 repositories {
                     maven { url = uri("../formal-gradle/plugin/build/fixture-plugin-repository") }
@@ -97,7 +104,7 @@ class VerificationPluginTest {
         Files.writeString(project.resolve("settings.gradle.kts"), publishedConsumerSettings);
         try (var example = resource("examples/apply-plugins.gradle.kts")) {
             String build = new String(example.readAllBytes(), StandardCharsets.UTF_8)
-                .replace("\"VERSION\"", "\"" + pluginVersion + "\"");
+                    .replace("\"VERSION\"", "\"" + pluginVersion + "\"");
             Files.writeString(project.resolve("build.gradle.kts"), build);
         }
         appendExample("tool-versions.gradle.kts", "build.gradle.kts");
@@ -143,7 +150,8 @@ class VerificationPluginTest {
         fixture("Valid.allium", "src/main/allium/orders/Second.allium");
         fixture("Failing.cfg", "src/main/tlaplus/models/Counter.cfg");
         fixture("Failing.als", "src/main/alloy/orders/Orders.als");
-        BuildResult offline = runner("check", "--offline", "--continue", "--configuration-cache").buildAndFail();
+        BuildResult offline = runner("check", "--offline", "--continue", "--configuration-cache")
+                .buildAndFail();
 
         assertFalse(offline.getOutput().contains("Verifying Allium "), offline::getOutput);
         assertOutcome(offline, ":alliumCheck", FAILED);
@@ -156,7 +164,9 @@ class VerificationPluginTest {
         assertReportContains("alloy/orders/Orders.als", "satisfied against expectation");
 
         try (var files = Files.list(project.resolve("src/main/tlaplus/models"))) {
-            assertEquals(List.of("Counter.cfg", "Counter.tla"), files.map(path -> path.getFileName().toString()).sorted().toList());
+            assertEquals(
+                    List.of("Counter.cfg", "Counter.tla"),
+                    files.map(path -> path.getFileName().toString()).sorted().toList());
         }
     }
 
@@ -178,14 +188,17 @@ class VerificationPluginTest {
         assertOutcome(failedTlc, ":tlc", FAILED);
         assertReportContains("tlaplus/models/Counter.cfg", "Invariant AlwaysZero is violated");
         try (var files = Files.list(project.resolve("src/main/tlaplus/models"))) {
-            assertEquals(List.of("Counter.cfg", "Counter.tla"), files.map(path -> path.getFileName().toString()).sorted().toList());
+            assertEquals(
+                    List.of("Counter.cfg", "Counter.tla"),
+                    files.map(path -> path.getFileName().toString()).sorted().toList());
         }
     }
 
     @Test
     void resolvesTheVerifiersFromConfiguredMirrors() throws IOException, NoSuchAlgorithmException {
         useUpstreamRepositories();
-        @Language("kotlin") String stageJars = """
+        @Language("kotlin")
+        String stageJars = """
 
             tasks.register<Copy>("stageAlloy") {
                 from(configurations.named("alloyTool"))
@@ -209,7 +222,8 @@ class VerificationPluginTest {
         Files.writeString(project.resolve("build.gradle.kts"), stageJars, StandardOpenOption.APPEND);
         runner("stageAlloy", "stageTlc", "stageLocalTlc").build();
 
-        @Language("kotlin") String mirrorSettings = """
+        @Language("kotlin")
+        String mirrorSettings = """
             rootProject.name = "verification-consumer"
             dependencyResolutionManagement {
                 repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
@@ -233,8 +247,10 @@ class VerificationPluginTest {
 
         Path mirror = Files.createDirectories(project.resolve("allium-mirror"));
         AlliumDistribution distribution = AlliumDistribution.forHost();
-        var upstream = distribution.downloadUri(AlliumDistribution.DEFAULT_DOWNLOAD_BASE_URL, AlliumDistribution.VERSION)
-            .toURL().openConnection();
+        var upstream = distribution
+                .downloadUri(AlliumDistribution.DEFAULT_DOWNLOAD_BASE_URL, AlliumDistribution.VERSION)
+                .toURL()
+                .openConnection();
         upstream.setConnectTimeout(15_000);
         upstream.setReadTimeout(60_000);
         Path releaseDirectory = Files.createDirectory(mirror.resolve("v" + AlliumDistribution.VERSION));
@@ -259,19 +275,24 @@ class VerificationPluginTest {
         BuildResult result = runner("check", "--offline").build();
 
         assertVerificationSucceeded(result);
-        assertOutputContains(result, distribution.downloadUri(mirror.toUri().toString(), AlliumDistribution.VERSION).toString());
+        assertOutputContains(
+                result,
+                distribution
+                        .downloadUri(mirror.toUri().toString(), AlliumDistribution.VERSION)
+                        .toString());
         assertFalse(Files.exists(project.resolve("build/tools/tlaplus")));
         assertFalse(Files.exists(project.resolve("build/tools/alloy")));
 
         Files.delete(alliumLauncher());
         assertUsesProxyChecksumHeader(archive, hex);
 
-        Path alloyJar = project.resolve("jar-mirror/org/alloytools/org.alloytools.alloy.dist/6.2.0/"
-            + "org.alloytools.alloy.dist-6.2.0.jar");
+        Path alloyJar = project.resolve(
+                "jar-mirror/org/alloytools/org.alloytools.alloy.dist/6.2.0/" + "org.alloytools.alloy.dist-6.2.0.jar");
         Path mirroredVersion = Files.createDirectories(alloyJar.getParent().resolveSibling("6.2.0-mirror.1"));
         Files.copy(alloyJar, mirroredVersion.resolve("org.alloytools.alloy.dist-6.2.0-mirror.1.jar"));
         Files.delete(alloyJar);
-        @Language("kotlin") String customAlloyVersion = """
+        @Language("kotlin")
+        String customAlloyVersion = """
 
             dependencies {
                 add("alloyTool", "org.alloytools:org.alloytools.alloy.dist:6.2.0-mirror.1@jar")
@@ -280,9 +301,11 @@ class VerificationPluginTest {
         Files.writeString(project.resolve("build.gradle.kts"), customAlloyVersion, StandardOpenOption.APPEND);
         assertOutcome(runner("alloyCheck", "--offline").build(), ":alloyCheck", SUCCESS);
 
-        Files.copy(mirroredVersion.resolve("org.alloytools.alloy.dist-6.2.0-mirror.1.jar"),
-            project.resolve("tools/org.alloytools.alloy.dist.jar"));
-        @Language("kotlin") String settingsWithoutRepositories = "rootProject.name = \"verification-consumer\"\n";
+        Files.copy(
+                mirroredVersion.resolve("org.alloytools.alloy.dist-6.2.0-mirror.1.jar"),
+                project.resolve("tools/org.alloytools.alloy.dist.jar"));
+        @Language("kotlin")
+        String settingsWithoutRepositories = "rootProject.name = \"verification-consumer\"\n";
         Files.writeString(project.resolve("settings.gradle.kts"), settingsWithoutRepositories);
         appendExample("tlaplus-local.gradle.kts", "build.gradle.kts");
         appendExample("alloy-local.gradle.kts", "build.gradle.kts");
@@ -303,8 +326,8 @@ class VerificationPluginTest {
 
         Path emptyCache = Files.createTempDirectory(Files.createDirectories(TEST_KIT_HOME), "empty-gradle-cache-");
         BuildResult result = runner("alliumCheck", "--offline")
-            .withTestKitDir(emptyCache.toFile())
-            .buildAndFail();
+                .withTestKitDir(emptyCache.toFile())
+                .buildAndFail();
 
         assertOutputContains(result, "org.juxt:allium", "offline mode");
         assertFalse(Files.exists(project.resolve("build/tools")));
@@ -333,8 +356,9 @@ class VerificationPluginTest {
 
         assertReportContains("allium/core/Current.allium", "\"command\": \"analyse\"", "\"diagnostics\": []");
         try (var reports = Files.walk(report("allium"))) {
-            assertEquals(List.of(report("allium/core/Current.allium/verification.log")),
-                reports.filter(Files::isRegularFile).toList());
+            assertEquals(
+                    List.of(report("allium/core/Current.allium/verification.log")),
+                    reports.filter(Files::isRegularFile).toList());
         }
     }
 
@@ -345,8 +369,9 @@ class VerificationPluginTest {
         BuildResult result = runner("tlc", "--offline").buildAndFail();
 
         assertOutcome(result, ":tlc", FAILED);
-        assertEquals("Missing TLA+ module Orphan.tla" + System.lineSeparator(),
-            Files.readString(report("tlaplus/Orphan.cfg/verification.log")));
+        assertEquals(
+                "Missing TLA+ module Orphan.tla" + System.lineSeparator(),
+                Files.readString(report("tlaplus/Orphan.cfg/verification.log")));
         assertFalse(Files.exists(project.resolve("build/tools")));
     }
 
@@ -388,14 +413,14 @@ class VerificationPluginTest {
         proxy.start();
         try {
             String proxyUrl = "http://127.0.0.1:" + proxy.getAddress().getPort();
-            BuildResult result = runner("alliumCheck", "-Pformal.allium.downloadBaseUrl=" + proxyUrl + "/mirror").build();
+            BuildResult result = runner("alliumCheck", "-Pformal.allium.downloadBaseUrl=" + proxyUrl + "/mirror")
+                    .build();
             assertOutcome(result, ":alliumCheck", SUCCESS);
             assertOutputContains(result, proxyUrl + archivePath);
         } finally {
             proxy.stop(0);
         }
     }
-
 
     private void useUpstreamRepositories() throws IOException {
         appendExample("tool-repositories.settings.gradle.kts", "settings.gradle.kts");
@@ -404,8 +429,10 @@ class VerificationPluginTest {
     private Path alliumLauncher() throws IOException {
         try (var files = Files.walk(project.resolve("build/tools/allium/3.10.0"))) {
             return files.filter(Files::isRegularFile)
-                .filter(path -> List.of("allium", "allium.exe").contains(path.getFileName().toString()))
-                .findFirst().orElseThrow();
+                    .filter(path -> List.of("allium", "allium.exe")
+                            .contains(path.getFileName().toString()))
+                    .findFirst()
+                    .orElseThrow();
         }
     }
 
@@ -417,9 +444,9 @@ class VerificationPluginTest {
         var options = new ArrayList<>(List.of(arguments));
         options.addAll(List.of("--console=plain", "--max-workers=2", "--no-watch-fs"));
         return GradleRunner.create()
-            .withProjectDir(directory.toFile())
-            .withTestKitDir(TEST_KIT_HOME.resolve("shared").toFile())
-            .withArguments(options);
+                .withProjectDir(directory.toFile())
+                .withTestKitDir(TEST_KIT_HOME.resolve("shared").toFile())
+                .withArguments(options);
     }
 
     private void fixture(String resource, String filename) throws IOException {
@@ -432,7 +459,8 @@ class VerificationPluginTest {
 
     private void appendExample(String example, String filename) throws IOException {
         try (var input = resource("examples/" + example);
-             var output = Files.newOutputStream(project.resolve(filename), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+                var output = Files.newOutputStream(
+                        project.resolve(filename), StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
             output.write('\n');
             input.transferTo(output);
         }

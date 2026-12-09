@@ -63,18 +63,25 @@ public abstract class VerifierSources implements ValueSource<Boolean, VerifierSo
     @Override
     public Boolean obtain() {
         var parameters = getParameters();
-        var files = matching(parameters.getDirectory().get(), parameters.getFilePattern().get(),
-            parameters.getIncludes().get(), parameters.getExcludes().get());
+        var files = matching(
+                parameters.getDirectory().get(),
+                parameters.getFilePattern().get(),
+                parameters.getIncludes().get(),
+                parameters.getExcludes().get());
         if (parameters.getRequiresTlcModule().get()) {
-            return files.getFiles().stream().anyMatch(file -> VerificationTask.tlcModuleFor(file).isFile());
+            return files.getFiles().stream()
+                    .anyMatch(file -> VerificationTask.tlcModuleFor(file).isFile());
         }
         return !files.isEmpty();
     }
 
     static FileTree matching(Directory directory, String filePattern, List<String> includes, List<String> excludes) {
-        return directory.getAsFileTree().matching(patterns -> patterns.include(filePattern)).matching(patterns -> {
-            patterns.include(includes);
-            patterns.exclude(excludes);
-        });
+        return directory
+                .getAsFileTree()
+                .matching(patterns -> patterns.include(filePattern))
+                .matching(patterns -> {
+                    patterns.include(includes);
+                    patterns.exclude(excludes);
+                });
     }
 }

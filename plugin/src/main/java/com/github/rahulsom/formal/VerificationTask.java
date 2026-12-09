@@ -192,10 +192,13 @@ public abstract class VerificationTask extends DefaultTask {
         var specifications = getSpecifications().getFiles().stream().sorted().toList();
         Tool tool = getTool().get();
         var configuredCommand = getCommandLine().get();
-        boolean hasRunnableSpecification = specifications.stream().anyMatch(file -> tool != Tool.TLC || tlcModuleFor(file).isFile());
-        var launcher = configuredCommand.isEmpty() && hasRunnableSpecification ? provisionCommand(tool) : configuredCommand;
+        boolean hasRunnableSpecification = specifications.stream()
+                .anyMatch(file -> tool != Tool.TLC || tlcModuleFor(file).isFile());
+        var launcher =
+                configuredCommand.isEmpty() && hasRunnableSpecification ? provisionCommand(tool) : configuredCommand;
         boolean disableTraceFiles = tool == Tool.TLC
-            && (!configuredCommand.isEmpty() || usesTlcTraceOptions(getToolVersion().getOrElse("")));
+                && (!configuredCommand.isEmpty()
+                        || usesTlcTraceOptions(getToolVersion().getOrElse("")));
         int failures = 0;
 
         for (File specification : specifications) {
@@ -218,13 +221,16 @@ public abstract class VerificationTask extends DefaultTask {
         getLogger().lifecycle("Verification reports are in {}", reportDirectory);
     }
 
-    private int runVerifier(Tool tool, List<String> launcher, boolean disableTraceFiles, Path specification, Path report,
-                            Path log) throws IOException {
+    private int runVerifier(
+            Tool tool, List<String> launcher, boolean disableTraceFiles, Path specification, Path report, Path log)
+            throws IOException {
         if (tool == Tool.TLC) {
             File moduleFile = tlcModuleFor(specification.toFile());
             if (!moduleFile.isFile()) {
-                Files.writeString(log, "Missing TLA+ module " + moduleFile.getName() + System.lineSeparator(),
-                    StandardCharsets.UTF_8);
+                Files.writeString(
+                        log,
+                        "Missing TLA+ module " + moduleFile.getName() + System.lineSeparator(),
+                        StandardCharsets.UTF_8);
                 return 1;
             }
         }
@@ -245,14 +251,16 @@ public abstract class VerificationTask extends DefaultTask {
                     output.write(bytes, offset, length);
                 }
             };
-            return getExecOperations().exec(spec -> {
-                spec.workingDir(specification.getParent());
-                spec.commandLine(command);
-                spec.getEnvironment().remove(AlliumDistribution.GITHUB_TOKEN_ENV);
-                spec.setStandardOutput(sharedLog);
-                spec.setErrorOutput(sharedLog);
-                spec.setIgnoreExitValue(true);
-            }).getExitValue();
+            return getExecOperations()
+                    .exec(spec -> {
+                        spec.workingDir(specification.getParent());
+                        spec.commandLine(command);
+                        spec.getEnvironment().remove(AlliumDistribution.GITHUB_TOKEN_ENV);
+                        spec.setStandardOutput(sharedLog);
+                        spec.setErrorOutput(sharedLog);
+                        spec.setIgnoreExitValue(true);
+                    })
+                    .getExitValue();
         }
     }
 
@@ -265,8 +273,12 @@ public abstract class VerificationTask extends DefaultTask {
                 if (disableTraceFiles) {
                     arguments.addAll(List.of("-noGenerateSpecTE", "-noGenerateSpecTEBin"));
                 }
-                arguments.addAll(List.of("-metadir", report.resolve("states").toString(), "-config",
-                    specification.getFileName().toString(), tlcModuleFor(specification.toFile()).getName()));
+                arguments.addAll(List.of(
+                        "-metadir",
+                        report.resolve("states").toString(),
+                        "-config",
+                        specification.getFileName().toString(),
+                        tlcModuleFor(specification.toFile()).getName()));
                 yield arguments;
             }
         };
@@ -274,8 +286,9 @@ public abstract class VerificationTask extends DefaultTask {
 
     static boolean usesTlcTraceOptions(String version) {
         var parts = MAJOR_MINOR_VERSION.matcher(version);
-        return parts.find() && (Integer.parseInt(parts.group(1)) > 1
-            || Integer.parseInt(parts.group(1)) == 1 && Integer.parseInt(parts.group(2)) >= 8);
+        return parts.find()
+                && (Integer.parseInt(parts.group(1)) > 1
+                        || Integer.parseInt(parts.group(1)) == 1 && Integer.parseInt(parts.group(2)) >= 8);
     }
 
     static File tlcModuleFor(File configuration) {
@@ -286,13 +299,19 @@ public abstract class VerificationTask extends DefaultTask {
     private List<String> provisionCommand(Tool tool) throws IOException {
         Path distribution = getToolFile().get().getAsFile().toPath();
         if (tool == Tool.ALLIUM) {
-            Path launcher = AlliumDistribution.forHost().provision(distribution, getToolVersion().get(),
-                getToolDirectory().get().getAsFile().toPath(), getDownloadBaseUrl().get(), getOffline().get(),
-                getArchiveOperations(), getLogger());
+            Path launcher = AlliumDistribution.forHost()
+                    .provision(
+                            distribution,
+                            getToolVersion().get(),
+                            getToolDirectory().get().getAsFile().toPath(),
+                            getDownloadBaseUrl().get(),
+                            getOffline().get(),
+                            getArchiveOperations(),
+                            getLogger());
             return List.of(launcher.toString(), "check");
         }
         String java = Path.of(System.getProperty("java.home"), "bin", File.separatorChar == '\\' ? "java.exe" : "java")
-            .toString();
+                .toString();
         String jar = distribution.toString();
         return tool == Tool.ALLOY ? List.of(java, "-jar", jar, "exec") : List.of(java, "-jar", jar);
     }
