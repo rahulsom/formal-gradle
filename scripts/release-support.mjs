@@ -12,8 +12,8 @@ const groupPath = "io/github/rahulsom";
 export function releaseVersion(tag) {
     assert.match(
         tag ?? "",
-        /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/,
-        "Expected a stable release tag such as v1.2.3"
+        /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.(0|[1-9]\d*))?$/,
+        "Expected a release tag such as v1.2.3 or v1.2.3-rc.1"
     );
     return tag.slice(1);
 }
