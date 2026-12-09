@@ -65,11 +65,20 @@ export async function waitForCentral(
     throw new Error("Support release is not fully available from Maven Central; plugin publication remains blocked");
 }
 
+export function releaseCommit(tag, directory = process.cwd()) {
+    releaseVersion(tag);
+    return execFileSync("git", ["rev-parse", "--verify", `refs/tags/${tag}^{commit}`], {
+        cwd: directory,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+}
+
 export async function validateSource(run, { repository, commit }) {
     assert.equal(run.repository.full_name, repository, "Release artifacts must come from this repository");
     assert.equal(run.event, "push", "Release artifacts must come from a tag push");
     assert.equal(run.path, ".github/workflows/build.yml", "Release artifacts must come from the Build workflow");
-    assert.equal(run.head_sha, commit, "Artifact source does not match the checked-out release tag");
+    assert.equal(run.head_sha, commit, "Artifact source does not match the release tag");
 }
 
 async function main() {
@@ -88,7 +97,7 @@ async function main() {
         assert.ok(response.ok, `Cannot validate artifact source: HTTP ${response.status}`);
         await validateSource(await response.json(), {
             repository,
-            commit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+            commit: releaseCommit(process.env.RELEASE_TAG),
         });
         return;
     }

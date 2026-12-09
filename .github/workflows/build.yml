@@ -61,6 +61,16 @@ jobs:
           FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
         run: ${{ matrix.gradle == 'wrapper' && './gradlew' || 'gradle' }} build --no-daemon --stacktrace
 
+      - name: Validate release deployment runtime without publishing
+        shell: bash
+        if: matrix.gradle == 'wrapper'
+        env:
+          JRELEASER_GITHUB_TOKEN: validation-only
+        run: >-
+          ./gradlew jreleaserConfig -PreleaseVersion=0.1.0-rc.1
+          -PsonatypeUsername=validation-only -PsonatypePassword=validation-only
+          --no-daemon --stacktrace
+
       - name: Upload documentation for GitHub Pages
         if: >-
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&

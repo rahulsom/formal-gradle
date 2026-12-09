@@ -42,10 +42,10 @@ jobs:
       RELEASE_TAG: ${{ inputs.release-tag }}
       ARTIFACT_RUN_ID: ${{ inputs.artifact-run-id }}
     steps:
-      - name: Check out the original release tag
+      - name: Check out deployment infrastructure
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ inputs.release-tag }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node.js
@@ -86,6 +86,7 @@ jobs:
       - name: Deploy the original signed artifacts to Maven Central
         if: steps.central.outputs.available != 'true'
         env:
+          JRELEASER_GITHUB_TOKEN: ${{ github.token }}
           ORG_GRADLE_PROJECT_sonatypeUsername: ${{ secrets.ORG_GRADLE_PROJECT_SONATYPEUSERNAME }}
           ORG_GRADLE_PROJECT_sonatypePassword: ${{ secrets.ORG_GRADLE_PROJECT_SONATYPEPASSWORD }}
         run: ./gradlew jreleaserDeploy "-PreleaseVersion=${RELEASE_TAG#v}" --no-daemon --stacktrace
