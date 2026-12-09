@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="245 45 410 410" role="img"
+  aria-labelledby="title description">
+  <title id="title">The formal elephant’s face</title>
+  <desc id="description">A close-up of the smiling elephant’s face and raised trunk.</desc>
+
+  <defs>
+    <radialGradient id="warm-paper" cx="43%" cy="32%" r="79%">
+      <stop stop-color="#ffebc9" />
+      <stop offset="1" stop-color="#edc38f" />
+    </radialGradient>
+    <radialGradient id="jacket-wool" cx="29%" cy="22%" r="83%">
+      <stop stop-color="#3d4f70" />
+      <stop offset=".53" stop-color="#242f48" />
+      <stop offset="1" stop-color="#13182a" />
+    </radialGradient>
+    <linearGradient id="satin-lapel" x1=".82" y1="0" x2=".25" y2="1">
+      <stop stop-color="#20283e" />
+      <stop offset=".43" stop-color="#4b597a" />
+      <stop offset=".69" stop-color="#29344e" />
+      <stop offset="1" stop-color="#182237" />
+    </linearGradient>
+    <linearGradient id="silk-bow" x1="0" y1="0" x2=".28" y2="1">
+      <stop stop-color="#495677" />
+      <stop offset=".4" stop-color="#202b45" />
+      <stop offset=".66" stop-color="#323e5e" />
+      <stop offset="1" stop-color="#161d32" />
+    </linearGradient>
+    <linearGradient id="ivory-cotton" x1="0" y1=".12" x2="1" y2=".78">
+      <stop stop-color="#fff0d7" />
+      <stop offset=".58" stop-color="#ead5b8" />
+      <stop offset="1" stop-color="#c5aa91" />
+    </linearGradient>
+    <linearGradient id="ear-rim" x1=".25" y1="0" x2=".65" y2="1">
+      <stop stop-color="#bfb2a5" />
+      <stop offset=".46" stop-color="#9c8e86" />
+      <stop offset="1" stop-color="#796f6e" />
+    </linearGradient>
+    <radialGradient id="left-ear-bowl" cx="31%" cy="81%" r="88%">
+      <stop stop-color="#bdaa9b" />
+      <stop offset=".65" stop-color="#9f8b82" />
+      <stop offset="1" stop-color="#564e53" />
+    </radialGradient>
+    <radialGradient id="right-ear-bowl" cx="86%" cy="71%" r="85%">
+      <stop stop-color="#ae998b" />
+      <stop offset=".52" stop-color="#877970" />
+      <stop offset="1" stop-color="#524b51" />
+    </radialGradient>
+    <radialGradient id="face-skin" cx="43%" cy="24%" r="79%">
+      <stop stop-color="#cbbbad" />
+      <stop offset=".61" stop-color="#a8998e" />
+      <stop offset="1" stop-color="#766a6a" />
+    </radialGradient>
+    <radialGradient id="cheek-light" cx="37%" cy="20%" r="88%">
+      <stop stop-color="#cbb9a7" />
+      <stop offset=".57" stop-color="#ac998c" />
+      <stop offset="1" stop-color="#88766e" />
+    </radialGradient>
+    <linearGradient id="neck-shadow" x1=".27" y1="0" x2=".7" y2="1">
+      <stop stop-color="#51484b" />
+      <stop offset=".67" stop-color="#766965" />
+      <stop offset="1" stop-color="#8f7e70" />
+    </linearGradient>
+    <linearGradient id="trunk-skin" x1=".39" y1=".23" x2=".67" y2="1">
+      <stop stop-color="#cabbab" />
+      <stop offset=".5" stop-color="#b3a091" />
+      <stop offset=".83" stop-color="#978478" />
+      <stop offset="1" stop-color="#716261" />
+    </linearGradient>
+    <radialGradient id="mouth-shadow" cx="54%" cy="93%" r="86%">
+      <stop stop-color="#714740" />
+      <stop offset="1" stop-color="#30252a" />
+    </radialGradient>
+  </defs>
+
+  <g id="background">
+    <rect width="768" height="768" fill="url(#warm-paper)" />
+  </g>
+
+  <!-- The far ear sits behind the temple. The near ear wraps around the left cheek. -->
+  <g id="ears">
+    <g id="far-ear">
+      <path id="far-ear-rim" fill="url(#ear-rim)" stroke="#81746d" stroke-width="1.8"
+        d="M424 149c24-20 50-43 79-35 25 6 35 36 45 59 11 23 21 38 40 62
+               18 23 33 49 40 84 5 21-12 29-19 48-5 14-19 18-29 29
+               -11 13-13 30-28 37-13 7-26 21-47 5-26-20-58-75-61-109Z" />
+      <path id="far-ear-interior" fill="url(#right-ear-bowl)"
+        d="M469 153c28-31 53-33 67 5 12 34 34 59 53 91 16 26 28 56 31 75
+               4 15-13 22-18 38-7 11-20 18-27 28-13 17-19 33-35 40
+               -15 10-25 12-35 1-25-30-37-65-35-100Z" />
+      <path id="far-ear-fold" fill="none" stroke="#d0b9a6" stroke-width="3" opacity=".38"
+        d="M529 154c-15 5-23 33-19 57m82 82c14 23 16 41 10 56-7 15-25 26-42 47" />
+    </g>
+
+    <g id="near-ear">
+      <path id="near-ear-rim" fill="url(#ear-rim)" stroke="#897c75" stroke-width="1.8"
+        d="M317 162c-30-20-77-54-122-50-36 3-60 24-84 49-23 27-51 66-61 100
+               -10 26-13 42 0 59 12 14 9 29 20 43 11 15 31 14 44 24
+               17 13 22 20 43 22 19 3 36 17 52 26 17 10 35 7 45-11
+               14-24 11-63 15-92l17-87Z" />
+      <path id="near-ear-interior" fill="url(#left-ear-bowl)"
+        d="M283 191c-19-23-49-41-76-45-39-8-66 14-88 41-20 24-53 65-64 97
+               -6 16-6 23 6 37 10 12 8 27 19 39 10 11 28 12 39 21
+               14 11 22 16 42 18 22 4 39 18 52 24 18 9 28-5 33-19
+               11-27 10-61 14-78l16-77Z" />
+      <path id="near-ear-folds" fill="none" stroke="#d5bdad" stroke-linecap="round" opacity=".4"
+        d="M62 298c20-39 71-90 111-105m-83 162c26-47 77-100 115-120
+               M139 387c26-44 51-73 82-94m-9 122c13-27 23-53 27-79"
+        stroke-width="4" />
+    </g>
+  </g>
+
+  <g id="head">
+    <path id="head-silhouette" fill="url(#face-skin)" stroke="#877970" stroke-width="1.8"
+      d="M266 250c-5-58 10-97 45-122 32-23 74-27 113-15 50 13 77 46 84 96
+             7 33-4 64-12 89-9 26-12 63-37 86-25 23-72 27-120 12
+             -49-15-80-43-84-80-2-25 3-49 11-66Z" />
+    <path id="forehead-highlight" fill="#e2ccaf" opacity=".35"
+      d="M281 207c10-49 47-84 96-90 27-3 53 4 79 16-44-10-87 1-119 24
+             -23 17-39 39-56 65Z" />
+    <path id="forehead-folds" fill="none" stroke="#776a64" stroke-linecap="round" opacity=".56"
+      d="M288 190c13-43 42-65 77-68m-62 56c17-24 38-40 61-43" stroke-width="2.1" />
+    <path id="smiling-cheek" fill="url(#cheek-light)"
+      d="M270 260c19-25 56-37 95-32 50 6 71 27 82 57 12 17 27 42 26 62
+             -1 35-24 45-53 45-42 0-92-20-124-43-30-22-43-55-26-89Z" />
+    <path id="cheek-contours" fill="none" stroke="#78676a" stroke-width="2.5" stroke-linecap="round" opacity=".54"
+      d="M277 281c-7 27 2 47 21 62m-7-58c-5 19 1 35 9 43" />
+  </g>
+
+  <!-- The far eye is partially hidden where the trunk joins the face. -->
+  <g id="eyes-and-brows">
+    <path id="near-brow" fill="#534849" d="M333 190c9-24 28-41 47-39 5 0 9 3 11 7-21-2-42 12-58 32Z" />
+    <path id="far-brow" fill="#534849" d="M463 149c13 0 23 8 26 17-7-5-14-8-22-8Z" />
+    <g id="near-eye">
+      <path fill="#8f7d72" d="M345 239c-3-17 3-35 18-44 14-8 31 0 35 13 5 11 2 30-1 43Z" />
+      <path fill="#f6e3c9" stroke="#4e4549" stroke-width="2.5"
+        d="M350 237c-3-12 1-31 12-37 11-7 23-2 28 7 7 12 5 24 2 34-12-5-25-8-42-4Z" />
+      <path fill="#302d31" d="M353 234c-3-11 2-24 9-27 10-4 17 7 18 17 0 5-1 10-3 12Z" />
+      <path fill="#171a22" d="M354 235c-2-7 1-17 7-18 6-1 10 7 9 18Z" />
+      <ellipse cx="362" cy="213" rx="3.1" ry="4.2" fill="#fff2d8" transform="rotate(-20 362 213)" />
+      <path fill="none" stroke="#4b4143" stroke-linecap="round" stroke-width="2.7" d="M349 219c5-18 22-29 36-18" />
+    </g>
+    <g id="far-eye">
+      <path fill="#f3ddc2" stroke="#51464a" stroke-width="2"
+        d="M477 222c-5-10-5-22 1-27 8-5 17 5 20 16 1 4 2 9 1 14Z" />
+      <path fill="#252630" d="M480 220c-6-6-7-15-2-17 6-3 12 4 13 11l1 9Z" />
+      <ellipse cx="481" cy="205" rx="2" ry="2.8" fill="#fff2d8" transform="rotate(-19 481 205)" />
+    </g>
+  </g>
+
+  <g id="smile">
+    <path id="mouth-opening" fill="url(#mouth-shadow)" stroke="#534241" stroke-width="2" stroke-linejoin="round"
+      d="M364 275c22 28 48 45 94 50 8 1 15 1 21 0-5 6-9 15-13 26-4 12-12 18-24 17
+             -25-3-47-26-58-49-8-15-12-25-20-35Z" />
+    <path id="tongue" fill="#ab7061" d="M410 337c12-7 30-7 42 5 6 5 8 12 6 20-8 7-29-4-48-25Z" />
+    <path id="tongue-fold" fill="none" stroke="#764c47" stroke-linecap="round" stroke-width="1.6"
+      d="M426 335c11 2 17 7 22 13" />
+    <path id="lower-lip" fill="none" stroke="#d6baa1" stroke-linecap="round" stroke-width="3"
+      d="M405 348c18 21 48 35 60 17" />
+    <path id="smile-dimple" fill="none" stroke="#604c4a" stroke-linecap="round" stroke-width="3"
+      d="M349 280c4-10 13-16 21-12" />
+  </g>
+
+  <g id="raised-trunk">
+    <path id="trunk-silhouette" fill="url(#trunk-skin)" stroke="#8c7c73" stroke-width="1.8"
+      d="M375 271c13-12 21-31 36-46 18-18 36-21 58-12 17 7 29 27 45 28
+             22 2 33-10 37-30 5-21 3-45 14-73 9-25 27-44 44-47 13-2 22 7 25 19
+             4 12-2 21-13 24-7 2-10 5-11 15-6 31 7 57 4 86-4 39-26 65-61 81
+             -43 20-106 22-147-1-19-11-29-25-31-44Z" />
+    <path id="trunk-highlight" fill="#e5ccb0" opacity=".43"
+      d="M397 264c17-27 33-43 55-43 22 0 32 18 44 25 24 16 46 2 56-18
+             6-13 8-29 9-41 5 28 2 47-9 60-14 18-39 21-66 10-30-15-55-7-89 7Z" />
+    <path id="trunk-tip" fill="#ae9e93" stroke="#968579" stroke-width="1.7"
+      d="M613 91c12 1 21 12 22 25 1 11-5 16-13 17-13 2-26-9-24-20
+             2-12 10-20 15-22Z" />
+    <path id="nostril" fill="#403941" d="M614 98c7 0 14 12 14 20 0 8-9 10-16 4-8-6-5-20 2-24Z" />
+    <path id="nostril-highlight" fill="none" stroke="#d4bfa9" stroke-linecap="round" stroke-width="2"
+      d="M611 94c-7 5-11 13-11 19" />
+    <path id="trunk-wrinkles" fill="none" stroke="#71605a" stroke-width="2.5" stroke-linecap="round" opacity=".53"
+      d="M425 231c14-10 26-11 38-7m-29 23c15-11 28-13 44-8
+             M446 268c9-14 17-19 26-21m-5 34c6-13 15-21 24-24m-5 35c4-14 12-21 17-26
+             m4 32c2-13 8-21 15-28m3 29c1-13 6-23 12-30m13-5c10 7 20 7 29 4
+             m-18-28c13 7 29 7 42-1m-40-22c13 7 28 7 45 2
+             m-43-22c12 7 24 8 39 5m-36-24c10 7 24 9 33 6m-28-23c8 5 18 7 25 6
+             m-16-22c6 5 12 7 18 7" />
+  </g>
+
+</svg>

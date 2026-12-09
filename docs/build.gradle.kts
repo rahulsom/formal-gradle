@@ -14,7 +14,7 @@ tasks.asciidoctor {
     inputs.files("src/docs/asciidoc/docinfo.html", "src/docs/asciidoc/docinfo-header.html")
     resources {
         from(rootProject.layout.projectDirectory.dir("images")) {
-            include("formal-elephant.svg")
+            include("formal-elephant.svg", "formal-elephant-face.svg")
             into("images")
         }
     }
