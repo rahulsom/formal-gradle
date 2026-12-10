@@ -2,6 +2,7 @@ package com.github.rahulsom.formal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -9,8 +10,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.ExternalModuleDependency;
+import org.gradle.api.artifacts.repositories.IvyArtifactRepository;
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
+import org.gradle.api.attributes.Category;
+import org.gradle.api.attributes.LibraryElements;
+import org.gradle.api.attributes.Usage;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,6 +63,23 @@ class VerificationPluginDefaultsTest {
         assertTrue(distribution.isCanBeResolved());
         assertFalse(distribution.isCanBeConsumed());
         assertTrue(project.getRepositories().isEmpty());
+        assertEquals(
+                Category.LIBRARY,
+                distribution
+                        .getAttributes()
+                        .getAttribute(Category.CATEGORY_ATTRIBUTE)
+                        .getName());
+        assertEquals(
+                Usage.JAVA_RUNTIME,
+                distribution.getAttributes().getAttribute(Usage.USAGE_ATTRIBUTE).getName());
+        if (!language.equals("allium")) {
+            assertEquals(
+                    LibraryElements.JAR,
+                    distribution
+                            .getAttributes()
+                            .getAttribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE)
+                            .getName());
+        }
     }
 
     @ParameterizedTest
@@ -92,6 +116,48 @@ class VerificationPluginDefaultsTest {
                         .getByName("testImplementation")
                         .getAllDependencies()
                         .size());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "tlaplus, https://github.com/tlaplus/tlaplus/releases/download",
+        "allium, https://github.com/juxt/allium-tools/releases/download",
+        "alloy, https://repo.maven.apache.org/maven2/"
+    })
+    void configuresUpstreamOrMirrorRepositoriesOnlyWhenRequested(String language, String upstream) {
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        var extension = (VerificationExtension) project.getExtensions().getByName(language);
+        extension.repository();
+        var repository = project.getRepositories().getByName(language + "Releases");
+        var actual = repository instanceof IvyArtifactRepository ivy
+                ? ivy.getUrl()
+                : ((MavenArtifactRepository) repository).getUrl();
+        assertEquals(upstream, actual.toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"tlaplus", "allium", "alloy"})
+    void rejectsHttpMirrorsBeforeRegisteringARepository(String language) {
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        var extension = (VerificationExtension) project.getExtensions().getByName(language);
+        var error = assertThrows(
+                GradleException.class, () -> extension.repository("http://artifacts.example.com/releases"));
+        assertTrue(error.getMessage().contains("HTTPS or file"));
+        assertTrue(project.getRepositories().isEmpty());
+    }
+
+    @Test
+    void alliumMirrorAlsoProvidesChecksumsAndAllowsAnOverride() {
+        project.getPluginManager().apply("io.github.rahulsom.formal.allium");
+        var extension = project.getExtensions().getByType(AlliumExtension.class);
+        extension.repository("https://artifacts.example.com/allium");
+        assertEquals(
+                "https://artifacts.example.com/allium",
+                extension.getDownloadBaseUrl().get());
+        extension.getDownloadBaseUrl().set("https://checksums.example.com/allium");
+        assertEquals(
+                "https://checksums.example.com/allium",
+                extension.getDownloadBaseUrl().get());
     }
 
     @Test

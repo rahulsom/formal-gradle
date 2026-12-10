@@ -29,6 +29,8 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class VerificationPluginTest {
     private static final Path TEST_KIT_HOME = Path.of(System.getProperty("formalGradleTestKitHome"));
@@ -562,6 +564,123 @@ class VerificationPluginTest {
                     runner("alliumCheck", "--offline", "--configuration-cache").build(), ":alliumCheck", SUCCESS);
             assertEquals("caller-owned", Files.readString(owned));
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "tlaplus, tlc, Counter.tla, true",
+        "alloy, alloyCheck, Stock.als, false",
+        "allium, alliumCheck, Stock.allium, true"
+    })
+    void wiresExportedFilesIntoJavaTests(String language, String verifier, String model, boolean javaFirst)
+            throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+            plugins {
+                %s
+                id("io.github.rahulsom.formal.%s")
+                %s
+            }
+            repositories { mavenCentral() }
+            configurations.named("formalVerificationSupport") { dependencies.clear() }
+            dependencies { testImplementation("junit:junit:4.13.2") }
+            tasks.test { systemProperty("expectExports", %s.exportStates.get()) }
+            %s { commandLine.set(listOf("java", layout.projectDirectory.file("Export.java").asFile.absolutePath, exportDirectory.get().asFile.absolutePath)) }
+            """.formatted(
+                        javaFirst ? "java" : "", language, javaFirst ? "" : "java", language, language));
+        Files.writeString(project.resolve("Export.java"), """
+            import java.nio.file.*;
+            public class Export {
+                public static void main(String[] args) throws Exception {
+                    Path directory = Path.of(args[0]);
+                    Files.createDirectories(directory.resolve("nested"));
+                    for (String name : new String[]{"nested/First.states.dump", "Other.states.tsv"}) {
+                        Path file = directory.resolve(name);
+                        if (!Files.exists(file)) Files.writeString(file, "fixture");
+                    }
+                }
+            }
+            """);
+        var sources = Files.createDirectories(project.resolve("src/main/" + language));
+        Files.writeString(sources.resolve(model), "fixture");
+        if (language.equals("tlaplus")) Files.writeString(sources.resolve("Counter.cfg"), "fixture");
+        var tests = Files.createDirectories(project.resolve("src/test/java"));
+        Files.writeString(tests.resolve("ExportTest.java"), """
+            import org.junit.Test;
+            import static org.junit.Assert.*;
+            import java.io.File;
+            public class ExportTest {
+                @Test public void seesExports() {
+                    String directory = System.getProperty("formal.%s.exportDirectory");
+                    assertEquals(Boolean.getBoolean("expectExports"), directory != null);
+                    if (directory != null) {
+                        assertEquals(new File("build/formal/%s").getAbsolutePath(), directory);
+                        assertTrue(new File(directory, "nested/First.states.dump").isFile());
+                        assertTrue(new File(directory, "Other.states.tsv").isFile());
+                    }
+                }
+            }
+            """.formatted(language, language));
+        var disabled = runner("test", "--configuration-cache").build();
+        assertOutcome(disabled, ":test", SUCCESS);
+        assertEquals(null, disabled.task(":" + verifier));
+        var directory = Files.createDirectories(project.resolve("build/formal/" + language + "/nested"));
+        var dump = Files.writeString(directory.resolve("First.states.dump"), "first");
+        var table = Files.writeString(directory.getParent().resolve("Other.states.tsv"), "other");
+        Files.writeString(
+                project.resolve("build.gradle.kts"),
+                "\n" + language + " { exportStates.set(true) }\n",
+                StandardOpenOption.APPEND);
+        var enabled = runner("test", "--configuration-cache").build();
+        assertOutcome(enabled, ":" + verifier, SUCCESS);
+        assertOutcome(enabled, ":test", SUCCESS);
+        var cached = runner("test", "--configuration-cache").build();
+        assertOutputContains(cached, "Reusing configuration cache.");
+        assertOutcome(cached, ":test", TaskOutcome.UP_TO_DATE);
+        for (var file : List.of(dump, table)) {
+            Files.writeString(file, "changed", StandardOpenOption.APPEND);
+            assertOutcome(runner("test", "--configuration-cache").build(), ":test", SUCCESS);
+        }
+        Files.writeString(directory.resolve("Extra.states.dump"), "new model");
+        assertOutcome(runner("test", "--configuration-cache").build(), ":test", SUCCESS);
+        Files.writeString(directory.resolve("unrelated.log"), "log");
+        assertOutcome(runner("test", "--configuration-cache").build(), ":test", TaskOutcome.UP_TO_DATE);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "tlaplus, org.lamport:tla2tools:99@jar, v99/tla2tools.jar",
+        "alloy, org.alloytools:org.alloytools.alloy.dist:99@jar, org/alloytools/org.alloytools.alloy.dist/99/org.alloytools.alloy.dist-99.jar",
+        "allium, org.juxt:allium:99:fixture@tar.gz, v99/allium-fixture.tar.gz"
+    })
+    void resolvesDistributionsFromRepositoryHelpers(String language, String coordinate, String artifact)
+            throws IOException {
+        var mirror = Files.createDirectories(project.resolve("mirror"));
+        var distribution = mirror.resolve(artifact);
+        Files.createDirectories(distribution.getParent());
+        Files.writeString(distribution, "mirror distribution");
+        if (language.equals("alloy")) {
+            Files.writeString(distribution.resolveSibling("org.alloytools.alloy.dist-99.pom"), """
+                <project><modelVersion>4.0.0</modelVersion><groupId>org.alloytools</groupId>
+                <artifactId>org.alloytools.alloy.dist</artifactId><version>99</version></project>
+                """);
+        }
+        Files.writeString(
+                project.resolve("build.gradle.kts"), """
+            plugins { id("io.github.rahulsom.formal.%s") }
+            %s { repository(layout.projectDirectory.dir("mirror").asFile.toURI().toString()) }
+            dependencies { add("%sTool", "%s") }
+            tasks.register<Copy>("resolveTool") {
+                from(configurations.named("%sTool"))
+                into(layout.buildDirectory.dir("resolved"))
+            }
+            """.formatted(language, language, language, coordinate, language));
+        assertOutcome(runner("resolveTool", "--configuration-cache").build(), ":resolveTool", SUCCESS);
+        assertEquals(
+                "mirror distribution",
+                Files.readString(project.resolve("build/resolved/" + distribution.getFileName())));
+        var cached = runner("resolveTool", "--configuration-cache").build();
+        assertOutputContains(cached, "Reusing configuration cache.");
+        assertOutcome(cached, ":resolveTool", TaskOutcome.UP_TO_DATE);
     }
 
     private void assertVerificationSucceeded(BuildResult result) throws IOException {

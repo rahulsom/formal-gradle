@@ -1,5 +1,6 @@
 package com.github.rahulsom.formal;
 
+import org.gradle.api.Action;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
@@ -9,6 +10,33 @@ import org.gradle.api.provider.Property;
  * Each language plugin registers its own extension and supplies the language-specific defaults.
  */
 public abstract class VerificationExtension {
+    private Action<String> repository;
+    private String upstreamRepository;
+
+    void repositories(Action<String> configure, String upstream) {
+        repository = configure;
+        upstreamRepository = upstream;
+    }
+
+    /**
+     * Adds an exclusive repository for this verifier using its upstream distribution URL.
+     * Repository registration is explicit so settings-owned repositories remain supported.
+     */
+    public void repository() {
+        repository(upstreamRepository);
+    }
+
+    /**
+     * Adds an exclusive repository for this verifier's distribution using a mirror URL.
+     * Allium uses the same URL for checksum lookup unless overridden afterwards.
+     * Call once during project configuration; centralized builds can instead declare their repository in settings.
+     *
+     * @param url the HTTPS or file repository base URL
+     */
+    public void repository(String url) {
+        repository.execute(url);
+    }
+
     /** Creates an extension whose managed properties and conventions are supplied by Gradle and the plugin. */
     public VerificationExtension() {}
 
@@ -71,6 +99,9 @@ public abstract class VerificationExtension {
 
     /**
      * Whether TLC primary configurations and Alloy export plans produce conformance data.
+     * When enabled, Java tests depend on verification, track dump and TSV exports, and receive
+     * {@code formal.<language>.exportDirectory}.
+     * Allium adapters can use the same test wiring for their application-generated tables.
      *
      * @return whether TLC primary configurations and Alloy export plans produce conformance data
      */

@@ -23,8 +23,22 @@ include::{examples-dir}/apply-plugins.gradle.kts[]
 === Tool repositories
 
 Gradle resolves all three verifier distributions from the consumer's repositories and caches them with its other dependencies.
-For public upstreams, add the following to `settings.gradle.kts`. The Ivy repositories map TLC and Allium coordinates
-to the artifacts published on GitHub Releases.
+To add each verifier's upstream repository in `build.gradle.kts`, call its extension helper:
+
+[source,kotlin]
+----
+tlaplus { repository() }
+allium { repository() }
+alloy { repository() }
+----
+
+Pass a mirror base URL to `repository("https://artifacts.example.com/tlaplus/releases/download")` instead to use a proxy.
+The helpers register exclusive repositories for the tool coordinates, with artifact-only Ivy layouts for GitHub Releases and a Maven repository for Alloy.
+Allium's helper also selects the same base URL for checksum lookup.
+Repository registration is explicit; applying a plugin alone does not add repositories.
+The helpers accept HTTPS and local `file:` mirrors and reject HTTP URLs.
+
+For settings-owned repositories, including `RepositoriesMode.FAIL_ON_PROJECT_REPOS`, keep using `settings.gradle.kts` instead of calling the helpers:
 
 [source,kotlin]
 ----
@@ -73,7 +87,8 @@ An offline run can reuse a cached archive and its verified launcher.
 Set the `FORMAL_ALLIUM_GITHUB_TOKEN` environment variable to authenticate the GitHub release metadata request and use
 GitHub's authenticated API rate limit.
 
-With the Ivy repository above, set `formal.allium.downloadBaseUrl=https://artifacts.example.com/allium` in
+The `allium.repository(url)` helper configures both the archive repository and checksum lookup.
+With a settings-owned Ivy repository, set `formal.allium.downloadBaseUrl=https://artifacts.example.com/allium` in
 `gradle.properties` to use the mirror for both the archive and its checksum. If you configure the Ivy URL separately,
 set `allium.downloadBaseUrl` to its matching checksum base in `build.gradle.kts`. This example uses the project-local
 `allium-mirror` directory when the property is unset.
@@ -174,6 +189,24 @@ Verifier execution is independent of the Java plugin and of application policy.
 The plugins do not create application source sets or add verifier distributions to application classpaths.
 Models, expected outcomes, and value mappings remain in the consumer project.
 Custom `commandLine` launchers retain their existing argument and exit-status contract and bypass built-in expectation handling and exports.
+
+=== Java test inputs
+
+When `exportStates` is enabled and the Java plugin is applied, the standard `test` task depends on the verifier and tracks every `**/*.dump` and `**/*.tsv` file below the export directory.
+Adding another model export requires no extra test input declaration.
+The plugin passes `formal.<language>.exportDirectory` to the test JVM, using the configured directory or the default `build/formal/<language>`.
+Application tests resolve their model filenames relative to that directory:
+
+[source,java]
+----
+var directory = Path.of(System.getProperty("formal.tlaplus.exportDirectory"));
+var states = directory.resolve("Stock.states.dump");
+----
+
+Alloy and Allium use `formal.alloy.exportDirectory` and `formal.allium.exportDirectory` respectively.
+Disabling exports leaves `test` independent of the verifier.
+Allium applications that generate conformance tables with their own adapter must also wire that exporter as a dependency of `test`.
+Models, fixture conversion, and policy assertions remain application-owned.
 
 === TLC scenarios
 
