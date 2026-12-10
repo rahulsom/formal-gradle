@@ -13,7 +13,7 @@ if (GradleVersion.current().baseVersion >= GradleVersion.version("9.0")) {
     }
 }
 
-description = "State readers and CLI support for formal-verification conformance checks"
+description = "State readers and finite-model verification support for JVM conformance checks"
 
 repositories {
     mavenCentral()

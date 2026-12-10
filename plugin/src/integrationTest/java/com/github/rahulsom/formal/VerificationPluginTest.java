@@ -547,6 +547,45 @@ class VerificationPluginTest {
     }
 
     @Test
+    void verifiesFiniteAlliumSnapshotsAndMutationsWithoutConsumerJavaCode() throws IOException {
+        useUpstreamRepositories();
+        fixture("Snapshot.allium", "src/main/allium/warehouse/Stock.allium");
+        var models = project.resolve("src/main/allium/warehouse");
+        Files.writeString(models.resolve("Stock.export"), """
+            initial phase inputs
+            initial passed false
+            input blocked veto
+            output accepted passed
+            coverage passed
+            witness Allowed veto=false,passed=true
+            """);
+        Files.writeString(models.resolve("Stock.mutations"), "require_veto Veto\n");
+        Files.writeString(
+                project.resolve("build.gradle.kts"),
+                "\nallium { exportStates.set(true) }\n",
+                StandardOpenOption.APPEND);
+        var result = runner("alliumCheck", "--configuration-cache").build();
+        assertOutcome(result, ":alliumCheck", SUCCESS);
+        var exported = project.resolve("build/formal/allium/warehouse/Stock.states.tsv");
+        assertEquals(List.of("blocked\taccepted", "FALSE\tTRUE", "TRUE\tFALSE"), Files.readAllLines(exported));
+        assertTrue(Files.readString(
+                        report("allium/warehouse/Stock.allium/Stock-without-require_veto.allium.counterexample.tsv"))
+                .contains("TRUE\tTRUE"));
+        assertTrue(Files.exists(report("allium/warehouse/Stock.allium/parse.json")));
+        var cached = runner("alliumCheck", "--configuration-cache", "--offline").build();
+        assertOutcome(cached, ":alliumCheck", SUCCESS);
+        // Offline mode changes the task graph cache key, so reuse that entry on the following run.
+        assertOutputContains(
+                runner("alliumCheck", "--configuration-cache", "--offline").build(), "Reusing configuration cache.");
+        Files.writeString(models.resolve("Stock.mutations"), "require_veto MissingInvariant\n");
+        var invalid = runner("alliumCheck", "--offline").buildAndFail();
+        assertOutputContains(invalid, "Unknown expected invariant: MissingInvariant");
+        Files.delete(models.resolve("Stock.export"));
+        var missing = runner("alliumCheck", "--offline").buildAndFail();
+        assertOutputContains(missing, "requires a sibling .export plan");
+    }
+
+    @Test
     void leavesCustomLauncherExportsIntact() throws IOException {
         fixture("Valid.allium", "src/main/allium/Stock.allium");
         var owned = Files.createDirectories(project.resolve("launcher-exports")).resolve("owned.txt");

@@ -1,6 +1,7 @@
 package com.github.rahulsom.formal;
 
 import io.github.rahulsom.formal.support.AlliumCli;
+import io.github.rahulsom.formal.support.AlliumVerifier;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -8,6 +9,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -103,9 +105,9 @@ public abstract class VerificationTask extends DefaultTask {
     public abstract ListProperty<String> getArguments();
 
     /**
-     * Whether to export TLC or Alloy conformance data.
+     * Whether to export conformance data from finite verifier models.
      *
-     * @return whether to export TLC or Alloy conformance data
+     * @return whether to export conformance data from finite verifier models
      */
     @Input
     public abstract Property<Boolean> getExportStates();
@@ -286,9 +288,7 @@ public abstract class VerificationTask extends DefaultTask {
         Path sourceDirectory = getSourceDirectory().get().getAsFile().toPath();
         File reportDirectory = getReportDirectory().get().getAsFile();
         getFileSystemOperations().delete(spec -> spec.delete(reportDirectory));
-        if (getExportStates().get()
-                && getCommandLine().get().isEmpty()
-                && getTool().get() != Tool.ALLIUM) {
+        if (getExportStates().get() && getCommandLine().get().isEmpty()) {
             var exports = getExportDirectory().get().getAsFile();
             getFileSystemOperations().delete(spec -> spec.delete(exports));
             Files.createDirectories(exports.toPath());
@@ -341,9 +341,15 @@ public abstract class VerificationTask extends DefaultTask {
         }
 
         if (getCommandLine().get().isEmpty() && tool == Tool.ALLIUM) {
+            Files.writeString(log, "");
             var failed = false;
-            var commands = getAlliumCommands().get();
+            var commands = new ArrayList<>(getAlliumCommands().get());
+            var name = specification.getFileName().toString().replaceFirst("[.]allium$", "");
+            var finite = Files.isRegularFile(specification.resolveSibling(name + ".export"));
+            if (getExportStates().get() && !finite)
+                throw new GradleException("Allium state export requires a sibling .export plan: " + specification);
             if (commands.isEmpty()) throw new GradleException("At least one Allium command is required");
+            if (finite && !commands.contains("parse")) commands.add("parse");
             for (var action : commands) {
                 if (!List.of("check", "analyse", "plan", "parse").contains(action))
                     throw new GradleException("Unsupported Allium command: " + action);
@@ -354,6 +360,35 @@ public abstract class VerificationTask extends DefaultTask {
                 try {
                     AlliumCli.readReport(output, status);
                 } catch (IOException e) {
+                    getLogger().error(e.getMessage());
+                    failed = true;
+                }
+            }
+            if (!failed && finite) {
+                var relative = getSourceDirectory().get().getAsFile().toPath().relativize(specification);
+                var output = getExportStates().get()
+                        ? getExportDirectory()
+                                .get()
+                                .getAsFile()
+                                .toPath()
+                                .resolve(relative.resolveSibling(name + ".states.tsv"))
+                        : report.resolve(name + ".states.tsv");
+                try {
+                    var count = AlliumVerifier.verify(
+                            Path.of(launcher.get(0)),
+                            specification,
+                            AlliumCli.readReport(report.resolve("parse.json"), 0),
+                            report,
+                            output);
+                    Files.writeString(
+                            log,
+                            "\nFinite snapshots checked: " + count + "; named mutations verified.\n",
+                            StandardOpenOption.APPEND);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Allium verification interrupted", e);
+                } catch (IOException | IllegalArgumentException | IllegalStateException e) {
+                    Files.writeString(log, "\n" + e.getMessage(), StandardOpenOption.APPEND);
                     getLogger().error(e.getMessage());
                     failed = true;
                 }

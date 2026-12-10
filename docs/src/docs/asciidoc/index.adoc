@@ -205,7 +205,7 @@ var states = directory.resolve("Stock.states.dump");
 
 Alloy and Allium use `formal.alloy.exportDirectory` and `formal.allium.exportDirectory` respectively.
 Disabling exports leaves `test` independent of the verifier.
-Allium applications that generate conformance tables with their own adapter must also wire that exporter as a dependency of `test`.
+Custom exporters must wire their own task dependencies; built-in Allium snapshot exports need no additional test wiring.
 Models, fixture conversion, and policy assertions remain application-owned.
 
 === TLC scenarios
@@ -297,8 +297,63 @@ Warnings retain the CLI's exit-status behavior.
 `check` output remains in `verification.log`; additional commands write `<command>.json` in the same report directory.
 Invalid JSON and malformed diagnostic arrays fail verification rather than being ignored.
 All commands are attempted for each selected specification.
-This validates the CLI's diagnostics; it does not supply an Allium interpreter or exhaustive state evaluator.
+Without an export plan, this validates only the CLI diagnostics.
 
 Consumers implementing additional analysis can use `io.github.rahulsom.formal.support.AlliumCli` from the support library.
 It runs commands, validates existing reports, locates a uniquely provisioned executable, and returns parsed JSON data without Gradle or JUnit dependencies.
-Application-specific evaluators, mutation definitions, and fixture adapters remain consumer code.
+
+=== Finite Allium snapshots and exports
+
+A sibling `<Module>.export` plan enables the restricted finite evaluator in `alliumCheck`.
+The plugin obtains a `parse` report automatically, enumerates every declared input combination, checks invariants,
+requires exactly one matching rule, and writes a TSV table.
+Set `allium.exportStates` to `true` to place tables under `build/formal/allium`, preserving source-relative directories,
+and supply them to Java tests automatically through `formal.allium.exportDirectory`.
+Without that option, tables remain in the per-specification report directory.
+State export requires an export plan for each selected specification; it fails if a plan is missing.
+Custom `commandLine` launchers continue to own their verification and exports.
+
+[source,text]
+----
+initial phase idle
+initial accepted false
+input stock available
+output result accepted
+coverage accepted
+witness Available available=true,accepted=true
+uppercase stock
+----
+
+`input <column> <field>` enumerates Boolean values or all variants of a named scalar enum.
+`initial <field> <literal>` supplies a fixed pre-state value.
+`output <column> <field>` exports a state or derived field.
+`coverage <boolean-field>` requires both true and false outcomes across the input domain.
+`witness <name> <field=value,...>` requires a reachable result matching every selector.
+`map <column> <source=destination ...>`, `replace <column> <source> <destination>`, and `uppercase <column>`
+apply explicit formatting conversions; field names never select special application behavior.
+Lists export as JSON arrays and Booleans as `TRUE` or `FALSE` before scalar formatting.
+Transforms on list-valued columns fail explicitly.
+
+An optional sibling `<Module>.mutations` file names a true-valued guard and its expected invariant:
+
+[source,text]
+----
+require_stock StockRequired
+----
+
+Each guard must be a declared true Boolean field referenced by the rules, directly or through derived fields.
+It must occur exactly once as a complete true-valued source assignment.
+The verifier changes it to false, checks and parses the mutated specification using the same CLI,
+and requires a counterexample for the named invariant.
+Mutated sources, CLI diagnostics and counterexample tables remain in the per-specification report directory.
+An absent counterexample, unknown invariant or unexpected violation fails verification.
+
+The support library exposes this functionality through `AlliumTable` and `AlliumVerifier`, without Gradle or JUnit dependencies.
+The evaluator supports one entity, one singleton binding, named scalar enums, Boolean inputs, plain strings, lists,
+conditionals, derived fields, equality, set membership, Boolean logic and expression invariants.
+Rules must share one zero-argument event, with field assignments evaluated simultaneously against the pre-state.
+The binding and event names come from the model.
+Unsupported declarations and expressions, cyclic values, and non-total or nondeterministic rule sets fail explicitly.
+This is a finite snapshot evaluator, not a general Allium interpreter or an upstream Allium verification guarantee.
+It does not model event sequences, concurrency or temporal behavior.
+Application specifications, export and mutation plans, fixture adapters and conformance assertions remain consumer-owned.
