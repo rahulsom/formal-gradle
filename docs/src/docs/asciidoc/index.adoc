@@ -167,3 +167,105 @@ try (var states = TlcStates.stream(path, List.of("phase", "passed"))) {
 
 Application-specific fixtures, input conversion, and assertions remain in the consumer's tests.
 A Gradle composite invocation with `--include-build /path/to/formal-gradle` substitutes both the plugins and this library before publication.
+
+== Scenario Expectations and Conformance Exports
+
+Verifier execution is independent of the Java plugin and of application policy.
+The plugins do not create application source sets or add verifier distributions to application classpaths.
+Models, expected outcomes, and value mappings remain in the consumer project.
+Custom `commandLine` launchers retain their existing argument and exit-status contract and bypass built-in expectation handling and exports.
+
+=== TLC scenarios
+
+A configuration uses its same-named sibling module when present.
+Additional configurations can live below a directory named after a module, for example `Stock/Unlocked.counterexample.cfg` alongside `Stock.tla`.
+Sibling modules take precedence over grouped scenarios.
+Ordinary configurations must complete successfully with no model-checking error.
+A file ending in `.counterexample.cfg` must declare exactly one invariant on an `INVARIANT Name` line.
+It passes only when TLC exits with code 12 and reports that specific invariant as violated.
+A parse failure, a different violated invariant, or no counterexample fails verification.
+
+[source,kotlin]
+----
+tlaplus {
+    exportStates.set(true)
+    arguments.set(listOf("-workers", "1", "-seed", "1"))
+    jvmArguments.set(listOf("-Xmx512m"))
+    // Optionally pin the distribution selected by tlaplusTool.
+    toolSha256.set("<expected SHA-256>")
+}
+----
+
+With `exportStates` enabled, primary sibling `<Module>.cfg` configurations produce `<Module>.states.dump` under `build/formal/tlaplus`, preserving source-relative module directories.
+Scenario configs are checked without producing duplicate primary exports.
+`exportDirectory` changes the export root; metadata and logs remain under the report directory.
+The default TLC 1.7.4 distribution is SHA-256 pinned by the plugin.
+TLC defaults to one worker, seed 1, fingerprint 0, and a 0.1 fingerprint-memory fraction.
+These defaults are independent of the consumer model and can be overridden.
+Other tool versions use a configured `toolSha256` when supplied; the default-release digest is never applied to a different version.
+An explicitly configured checksum pin is retained when changing the tool version.
+
+=== Alloy command expectations and exports
+
+[source,kotlin]
+----
+alloy {
+    requireExpectations.set(true)
+    exportStates.set(true)
+}
+----
+
+Either option selects the isolated Java runner with SAT4J.
+Every command must then declare `expect 0` or `expect 1`, and its satisfiability must match that declaration.
+No commands, unspecified expectations, solver errors, and mismatched expectations fail the task.
+Without either option, the existing Alloy CLI behavior is retained.
+The runner uses the version resolved from `alloyTool`; the distribution is not loaded into the Gradle daemon.
+
+A satisfiable command named `Export` can export data using a sibling `<Module>.export` plan when exports are enabled.
+The result is `<Module>.states.tsv` under `build/formal/alloy`, preserving source-relative directories.
+Logs and satisfiable XML witnesses remain in the per-specification report directory.
+Each nonblank plan line contains an operation, a column name, and an expression or mapping.
+
+[source,text]
+----
+input availability Availability
+output available available
+fixture description description availability
+strings contents artifacts availability
+constant phase complete
+map availability InStock=ready SoldOut=empty
+----
+
+`input` enumerates singleton child signatures of the named parent signature.
+The runner evaluates every input combination within the solved instance.
+`output` calls a predicate or function with all input arguments in declaration order.
+`fixture` calls a predicate or string-valued function with explicitly named input columns.
+`strings` exports a string-valued relation as a JSON array, including an empty or singleton relation.
+`constant` exports literal text.
+Booleans use `TRUE` and `FALSE`; singleton atoms retain their names without instance suffixes.
+`map` applies explicit space-separated `source=destination` substitutions to the named column.
+`replace` applies a literal substitution, for example `replace display_name _ -`.
+Conversions depend on plan instructions, never on application field names or particular atom names.
+String-valued functions must be reachable from the export command so Alloy includes their string literals in the solved instance.
+These exports evaluate expressions over that instance; they do not enumerate every possible Alloy instance.
+
+=== Allium diagnostics
+
+[source,kotlin]
+----
+allium {
+    commands.set(listOf("check", "analyse", "plan", "parse"))
+}
+----
+
+The default command list remains `check`.
+Each selected command must exit successfully and produce a JSON object without error diagnostics or process-analysis findings.
+Warnings retain the CLI's exit-status behavior.
+`check` output remains in `verification.log`; additional commands write `<command>.json` in the same report directory.
+Invalid JSON and malformed diagnostic arrays fail verification rather than being ignored.
+All commands are attempted for each selected specification.
+This validates the CLI's diagnostics; it does not supply an Allium interpreter or exhaustive state evaluator.
+
+Consumers implementing additional analysis can use `io.github.rahulsom.formal.support.AlliumCli` from the support library.
+It runs commands, validates existing reports, locates a uniquely provisioned executable, and returns parsed JSON data without Gradle or JUnit dependencies.
+Application-specific evaluators, mutation definitions, and fixture adapters remain consumer code.

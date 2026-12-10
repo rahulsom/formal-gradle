@@ -99,6 +99,7 @@ The top-level `includeBuild` in that example also substitutes the support librar
 
 The `formal-verification-support` subproject is a Java 17 library independent of Gradle and JUnit.
 It reads TLC plain-text dumps and TSV state tables exported by Alloy or Allium.
+It also provides a standalone Allium CLI helper that rejects failed commands, error diagnostics, and process-analysis findings.
 In Java projects, each verifier plugin adds the support library to `testImplementation` at its own version by default.
 An explicit dependency version overrides that preference.
 When tests live in a separate project, add `io.github.rahulsom:formal-verification-support` directly to that project's test dependencies.

@@ -1,5 +1,6 @@
 package com.github.rahulsom.formal;
 
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 
 /** Configures Allium sources, a local launcher, and the checksum repository for downloaded distributions. */
@@ -17,6 +18,13 @@ public abstract class AlliumExtension extends VerificationExtension {
      * @return the checksum repository's absolute HTTP, HTTPS, or file URL
      */
     public abstract Property<String> getDownloadBaseUrl();
+
+    /**
+     * CLI commands to execute and validate for each model; defaults to {@code check}.
+     *
+     * @return CLI commands to execute and validate for each model; defaults to {@code check}
+     */
+    public abstract ListProperty<String> getCommands();
 
     /**
      * Selects dependency coordinates for an Allium release matching the operating system and architecture running Gradle.

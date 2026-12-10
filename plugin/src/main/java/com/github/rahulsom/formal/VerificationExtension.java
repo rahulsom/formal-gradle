@@ -2,6 +2,7 @@ package com.github.rahulsom.formal;
 
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.ListProperty;
+import org.gradle.api.provider.Property;
 
 /**
  * Configures source selection and an optional local launcher for a verifier.
@@ -45,4 +46,47 @@ public abstract class VerificationExtension {
      * @return the optional launcher command and argument prefix
      */
     public abstract ListProperty<String> getCommandLine();
+
+    /**
+     * SHA-256 pin for a resolved tool distribution; TLC supplies a pin for its default release.
+     * Overrides remain optional, and custom launchers bypass this check.
+     *
+     * @return optional SHA-256 pin for a resolved tool distribution; custom launchers bypass this check
+     */
+    public abstract Property<String> getToolSha256();
+
+    /**
+     * Arguments for forked JVM verifiers; defaults to a 512 MB maximum heap.
+     *
+     * @return arguments for forked JVM verifiers; defaults to a 512 MB maximum heap
+     */
+    public abstract ListProperty<String> getJvmArguments();
+
+    /**
+     * TLC arguments; defaults to one worker, seed 1, fingerprint 0, and a 0.1 fingerprint-memory fraction.
+     *
+     * @return additional TLC arguments, such as worker count and fingerprint settings
+     */
+    public abstract ListProperty<String> getArguments();
+
+    /**
+     * Whether TLC primary configurations and Alloy export plans produce conformance data.
+     *
+     * @return whether TLC primary configurations and Alloy export plans produce conformance data
+     */
+    public abstract Property<Boolean> getExportStates();
+
+    /**
+     * Directory for exported data; defaults to {@code build/formal/<language>}.
+     *
+     * @return directory for exported data; defaults to {@code build/formal/<language>}
+     */
+    public abstract DirectoryProperty getExportDirectory();
+
+    /**
+     * Whether Alloy commands must explicitly declare and satisfy {@code expect 0} or {@code expect 1}.
+     *
+     * @return whether Alloy commands must explicitly declare and satisfy {@code expect 0} or {@code expect 1}
+     */
+    public abstract Property<Boolean> getRequireExpectations();
 }

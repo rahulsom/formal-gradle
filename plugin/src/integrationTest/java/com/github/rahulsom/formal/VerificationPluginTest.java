@@ -125,6 +125,8 @@ class VerificationPluginTest {
             pluginManagement {
                 repositories {
                     maven { url = uri("../formal-gradle/plugin/build/fixture-plugin-repository") }
+                    maven { url = uri("../formal-gradle/build/fixture-support-repository") }
+                    mavenCentral()
                 }
             }
             rootProject.name = "verification-consumer"
@@ -143,6 +145,14 @@ class VerificationPluginTest {
         assertVerifiersRegistered(published);
         assertOutcome(published, ":verifyStates", SUCCESS);
         assertOutcome(runnerFor(project, "verifyStates", "--offline").build(), ":verifyStates", SUCCESS);
+        // A packaged plugin must locate its forked runner from its own JAR, not the source tree.
+        useUpstreamRepositories();
+        fixture("Passing.als", "src/main/alloy/Packaged.als");
+        Files.writeString(
+                project.resolve("build.gradle.kts"),
+                "\nalloy { requireExpectations.set(true) }\n",
+                StandardOpenOption.APPEND);
+        assertOutcome(runnerFor(project, "alloyCheck").build(), ":alloyCheck", SUCCESS);
         runnerFor(
                         includedBuild,
                         ":formal-verification-support:publishAllPublicationsToFixtureRepository",
@@ -435,6 +445,123 @@ class VerificationPluginTest {
                 "Missing TLA+ module Orphan.tla" + System.lineSeparator(),
                 Files.readString(report("tlaplus/Orphan.cfg/verification.log")));
         assertFalse(Files.exists(project.resolve("build/tools")));
+    }
+
+    @Test
+    void verifiesGroupedTlcScenariosExportsStatesAndRejectsMissingCounterexamples() throws IOException {
+        useUpstreamRepositories();
+        var models = Files.createDirectories(project.resolve("src/main/tlaplus/warehouse.tla"));
+        Files.writeString(models.resolve("Stock.tla"), """
+            ---- MODULE Stock ----
+            EXTENDS Naturals
+            VARIABLE count
+            Init == count = 0
+            Next == count' = 1
+            Safe == count \\in 0..1
+            Empty == count = 0
+            InitiallyUnsafe == count > 0
+            ====
+            """);
+        Files.writeString(models.resolve("Stock.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\n");
+        var scenarios = Files.createDirectories(models.resolve("Stock"));
+        var counterexample = scenarios.resolve("Unlocked.counterexample.cfg");
+        Files.writeString(counterexample, "INIT Init\nNEXT Next\nINVARIANT Empty\n");
+        Files.writeString(
+                scenarios.resolve("Initial.counterexample.cfg"), "INIT Init\nNEXT Next\nINVARIANT InitiallyUnsafe\n");
+        Files.writeString(project.resolve("build.gradle.kts"), """
+
+            tlaplus {
+                exportStates.set(true)
+            }
+            """, StandardOpenOption.APPEND);
+        assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
+        assertTrue(Files.isRegularFile(project.resolve("build/formal/tlaplus/warehouse.tla/Stock.states.dump")));
+        assertReportContains("tlaplus/warehouse.tla/Stock/Unlocked.counterexample.cfg", "Invariant Empty is violated");
+        assertReportContains(
+                "tlaplus/warehouse.tla/Stock/Initial.counterexample.cfg",
+                "Invariant InitiallyUnsafe is violated by the initial state:");
+        var cached = runner("tlc", "--configuration-cache").build();
+        assertOutcome(cached, ":tlc", SUCCESS);
+        assertOutputContains(cached, "Reusing configuration cache.");
+        var buildFile = project.resolve("build.gradle.kts");
+        var build = Files.readString(buildFile);
+        Files.writeString(buildFile, "\ntlaplus { toolSha256.set(\"incorrect-digest\") }\n", StandardOpenOption.APPEND);
+        assertOutputContains(runner("tlc", "--offline").buildAndFail(), "Verifier checksum mismatch");
+        Files.writeString(buildFile, build);
+        Files.writeString(counterexample, "INIT Init\nNEXT Next\nINVARIANT Safe\n");
+        assertOutcome(runner("tlc", "--offline", "--configuration-cache").buildAndFail(), ":tlc", FAILED);
+    }
+
+    @Test
+    void runsAlloyExpectationsAndTypedExportsInAnIsolatedJvm() throws IOException {
+        useUpstreamRepositories();
+        var models = Files.createDirectories(project.resolve("src/main/alloy/warehouse"));
+        var model = models.resolve("Stock.als");
+        Files.writeString(model, """
+            abstract sig Availability {}
+            one sig InStock, SoldOut extends Availability {}
+            pred available[x: Availability] { x = InStock }
+            fun artifacts[x: Availability]: set String { x = InStock => "shelf.csv" else "empty.csv" }
+            pred Export { all x: Availability | some artifacts[x] }
+            run Export for 2 expect 1
+            """);
+        Files.writeString(
+                models.resolve("Stock.export"),
+                "input availability Availability\noutput available available\nstrings contents artifacts availability\nmap availability InStock=ready SoldOut=empty\n");
+        Files.writeString(project.resolve("build.gradle.kts"), """
+
+            alloy {
+                requireExpectations.set(true)
+                exportStates.set(true)
+            }
+            """, StandardOpenOption.APPEND);
+        assertOutcome(runner("alloyCheck", "--configuration-cache").build(), ":alloyCheck", SUCCESS);
+        var table = Files.readString(project.resolve("build/formal/alloy/warehouse/Stock.states.tsv"));
+        assertTrue(table.contains("ready\tTRUE\t[\"shelf.csv\"]"), table);
+        assertTrue(table.contains("empty\tFALSE\t[\"empty.csv\"]"), table);
+        var cached = runner("alloyCheck", "--configuration-cache").build();
+        assertOutputContains(cached, "Reusing configuration cache.");
+        Files.writeString(model, "sig Item {} run { some Item } for 1 expect 0");
+        assertOutcome(runner("alloyCheck", "--offline").buildAndFail(), ":alloyCheck", FAILED);
+    }
+
+    @Test
+    void runsAlliumAnalysisAndExportsItsParsedAst() throws IOException {
+        useUpstreamRepositories();
+        fixture("Valid.allium", "src/main/allium/warehouse/Stock.allium");
+        Files.writeString(
+                project.resolve("build.gradle.kts"),
+                "\nallium { commands.set(listOf(\"check\", \"analyse\", \"plan\", \"parse\")) }\n",
+                StandardOpenOption.APPEND);
+        assertOutcome(runner("alliumCheck", "--configuration-cache").build(), ":alliumCheck", SUCCESS);
+        for (var command : List.of("analyse", "plan", "parse")) {
+            assertTrue(Files.isRegularFile(report("allium/warehouse/Stock.allium/" + command + ".json")));
+        }
+        assertTrue(Files.readString(report("allium/warehouse/Stock.allium/parse.json"))
+                .contains("\"module\""));
+        var cached = runner("alliumCheck", "--configuration-cache").build();
+        assertOutcome(cached, ":alliumCheck", SUCCESS);
+        assertOutputContains(cached, "Reusing configuration cache.");
+    }
+
+    @Test
+    void leavesCustomLauncherExportsIntact() throws IOException {
+        fixture("Valid.allium", "src/main/allium/Stock.allium");
+        var owned = Files.createDirectories(project.resolve("launcher-exports")).resolve("owned.txt");
+        Files.writeString(owned, "caller-owned");
+        Files.writeString(project.resolve("build.gradle.kts"), """
+
+            allium {
+                commandLine.set(listOf("java", "-version"))
+                exportStates.set(true)
+                exportDirectory.set(layout.projectDirectory.dir("launcher-exports"))
+            }
+            """, StandardOpenOption.APPEND);
+        for (var attempt = 0; attempt < 2; attempt++) {
+            assertOutcome(
+                    runner("alliumCheck", "--offline", "--configuration-cache").build(), ":alliumCheck", SUCCESS);
+            assertEquals("caller-owned", Files.readString(owned));
+        }
     }
 
     private void assertVerificationSucceeded(BuildResult result) throws IOException {

@@ -42,9 +42,17 @@ abstract class VerificationPlugin implements Plugin<Project> {
         extension.getIncludes().convention(List.of(filePattern));
         extension.getExcludes().convention(List.of());
         extension.getCommandLine().convention(List.of());
+        extension.getJvmArguments().convention(List.of("-Xmx512m"));
+        extension.getArguments().convention(tool == VerificationTask.Tool.TLC ? TlcDistribution.ARGUMENTS : List.of());
+        extension.getExportStates().convention(false);
+        extension.getRequireExpectations().convention(false);
+        extension
+                .getExportDirectory()
+                .convention(project.getLayout().getBuildDirectory().dir("formal/" + name));
         boolean offline = project.getGradle().getStartParameter().isOffline();
 
         if (extension instanceof AlliumExtension allium) {
+            allium.getCommands().convention(List.of("check"));
             allium.getDownloadBaseUrl()
                     .convention(project.getProviders()
                             .gradleProperty("formal.allium.downloadBaseUrl")
@@ -61,7 +69,7 @@ abstract class VerificationPlugin implements Plugin<Project> {
             case ALLIUM ->
                 toolConfiguration(
                         project, () -> AlliumDistribution.forHost().dependencyNotation(AlliumDistribution.VERSION));
-            case TLC -> toolConfiguration(project, () -> "org.lamport:tla2tools:1.7.4@jar");
+            case TLC -> toolConfiguration(project, () -> "org.lamport:tla2tools:" + TlcDistribution.VERSION + "@jar");
             case ALLOY -> toolConfiguration(project, () -> "org.alloytools:org.alloytools.alloy.dist:6.2.0@jar");
         };
         var needsTool = project.getProviders().of(VerifierSources.class, spec -> {
@@ -85,6 +93,12 @@ abstract class VerificationPlugin implements Plugin<Project> {
                 .zip(needsTool, (command, needed) -> command.isEmpty() && needed)
                 .flatMap(needed -> needed ? resolvedTool : noTool);
 
+        if (tool == VerificationTask.Tool.TLC) {
+            extension
+                    .getToolSha256()
+                    .convention(selectedTool.map(artifact -> TlcDistribution.checksum(artifact.version())));
+        }
+
         var verify = project.getTasks().register(taskName, VerificationTask.class, task -> {
             task.setGroup(LifecycleBasePlugin.VERIFICATION_GROUP);
             task.setDescription(description);
@@ -94,8 +108,17 @@ abstract class VerificationPlugin implements Plugin<Project> {
                     .convention(project.getLayout().getBuildDirectory().dir("tools/" + name));
             task.getSourceDirectory().set(extension.getSourceDirectory());
             task.getCommandLine().set(extension.getCommandLine());
+            task.getToolSha256().set(extension.getToolSha256());
+            task.getJvmArguments().set(extension.getJvmArguments());
+            task.getArguments().set(extension.getArguments());
+            task.getExportStates().set(extension.getExportStates());
+            task.getRequireExpectations().set(extension.getRequireExpectations());
+            task.getExportDirectory().set(extension.getExportDirectory());
+            // Included modules, export plans, and nested configurations affect verification too.
+            task.getModelFiles().from(extension.getSourceDirectory());
             task.getSpecifications().from(specifications);
             if (extension instanceof AlliumExtension allium) {
+                task.getAlliumCommands().set(allium.getCommands());
                 task.getDownloadBaseUrl().set(allium.getDownloadBaseUrl());
             }
             task.getToolFile().fileProvider(selectedTool.map(ToolArtifact::file));

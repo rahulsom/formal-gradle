@@ -13,6 +13,12 @@ repositories {
     mavenCentral()
 }
 
+dependencies {
+    implementation(project(":formal-verification-support"))
+    compileOnly("org.alloytools:org.alloytools.alloy.dist:6.2.0")
+    testImplementation("org.alloytools:org.alloytools.alloy.dist:6.2.0")
+}
+
 testing {
     suites {
         withType<JvmTestSuite>().configureEach {
