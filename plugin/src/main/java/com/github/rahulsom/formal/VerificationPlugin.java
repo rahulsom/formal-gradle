@@ -10,7 +10,12 @@ import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.result.ResolvedArtifactResult;
+import org.gradle.api.attributes.Category;
+import org.gradle.api.attributes.LibraryElements;
+import org.gradle.api.attributes.Usage;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.PathSensitivity;
+import org.gradle.api.tasks.testing.Test;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 abstract class VerificationPlugin implements Plugin<Project> {
@@ -49,6 +54,13 @@ abstract class VerificationPlugin implements Plugin<Project> {
         extension
                 .getExportDirectory()
                 .convention(project.getLayout().getBuildDirectory().dir("formal/" + name));
+        extension.repositories(
+                url -> {
+                    VerifierRepository.add(project, name, tool, url);
+                    if (extension instanceof AlliumExtension allium)
+                        allium.getDownloadBaseUrl().set(url);
+                },
+                VerifierRepository.upstream(tool));
         boolean offline = project.getGradle().getStartParameter().isOffline();
 
         if (extension instanceof AlliumExtension allium) {
@@ -58,13 +70,11 @@ abstract class VerificationPlugin implements Plugin<Project> {
                             .gradleProperty("formal.allium.downloadBaseUrl")
                             .orElse(AlliumDistribution.DEFAULT_DOWNLOAD_BASE_URL));
         }
+        var includes = extension.getIncludes();
+        var excludes = extension.getExcludes();
         var specifications = extension
                 .getSourceDirectory()
-                .map(directory -> VerifierSources.matching(
-                        directory,
-                        filePattern,
-                        extension.getIncludes().get(),
-                        extension.getExcludes().get()));
+                .map(directory -> VerifierSources.matching(directory, filePattern, includes.get(), excludes.get()));
         Configuration toolDependency = switch (tool) {
             case ALLIUM ->
                 toolConfiguration(
@@ -128,6 +138,29 @@ abstract class VerificationPlugin implements Plugin<Project> {
             task.getOutputs().upToDateWhen(ignored -> false);
         });
 
+        var exportFiles = project.files(extension.getExportDirectory())
+                .getAsFileTree()
+                .matching(patterns -> patterns.include("**/*.dump", "**/*.tsv"));
+        var generated = project.files(exportFiles).builtBy(verify);
+        var enabled = extension.getExportStates();
+        // Gradle 8 needs file collections on both branches to restore this provider from its configuration cache.
+        var noExports = project.files();
+        var testInputs = enabled.map(exports -> exports ? generated : noExports);
+        var arguments = project.getObjects().newInstance(ExportedStatesArguments.class);
+        arguments.getLanguage().set(name);
+        arguments.getEnabled().set(enabled);
+        arguments.getDirectory().set(extension.getExportDirectory());
+        project.getPluginManager()
+                .withPlugin(
+                        "java",
+                        ignored -> project.getTasks().named("test", Test.class, test -> {
+                            test.getInputs()
+                                    .files(testInputs)
+                                    .withPropertyName(name + "ExportedStates")
+                                    .withPathSensitivity(PathSensitivity.RELATIVE);
+                            test.getJvmArgumentProviders().add(arguments);
+                        }));
+
         project.getTasks().named(LifecycleBasePlugin.CHECK_TASK_NAME).configure(task -> task.dependsOn(verify));
     }
 
@@ -136,6 +169,15 @@ abstract class VerificationPlugin implements Plugin<Project> {
         configuration.setDescription("Verifier distribution for " + taskName);
         configuration.setCanBeConsumed(false);
         configuration.setTransitive(false);
+        var attributes = configuration.getAttributes();
+        var objects = project.getObjects();
+        attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, Category.LIBRARY));
+        attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.class, Usage.JAVA_RUNTIME));
+        if (tool != VerificationTask.Tool.ALLIUM) {
+            attributes.attribute(
+                    LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+                    objects.named(LibraryElements.class, LibraryElements.JAR));
+        }
         configuration.defaultDependencies(
                 dependencies -> dependencies.add(project.getDependencies().create(defaultCoordinates.get())));
         return configuration;
