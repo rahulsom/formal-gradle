@@ -1,0 +1,597 @@
+{
+  "module": {
+    "version": 3,
+    "declarations": [
+      {
+        "Block": {
+          "kind": "Enum",
+          "name": {
+            "name": "Phase"
+          },
+          "items": [
+            {
+              "kind": {
+                "EnumVariant": {
+                  "name": {
+                    "name": "inputs"
+                  },
+                  "backtick_quoted": false
+                }
+              }
+            },
+            {
+              "kind": {
+                "EnumVariant": {
+                  "name": {
+                    "name": "done"
+                  },
+                  "backtick_quoted": false
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "Block": {
+          "kind": "Entity",
+          "name": {
+            "name": "Decision"
+          },
+          "items": [
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "veto"
+                  },
+                  "value": {
+                    "Ident": {
+                      "name": "Boolean"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "phase"
+                  },
+                  "value": {
+                    "Ident": {
+                      "name": "Phase"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "passed"
+                  },
+                  "value": {
+                    "Ident": {
+                      "name": "Boolean"
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "require_veto"
+                  },
+                  "value": {
+                    "BoolLiteral": {
+                      "value": true,
+                      "span": {
+                        "start": 10,
+                        "end": 14
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "author"
+                  },
+                  "value": {
+                    "Conditional": {
+                      "branches": [
+                        {
+                          "condition": {
+                            "Ident": {
+                              "name": "veto"
+                            }
+                          },
+                          "body": {
+                            "StringLiteral": {
+                              "parts": [
+                                {
+                                  "Text": "human"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "else_body": {
+                        "StringLiteral": {
+                          "parts": [
+                            {
+                              "Text": "bot"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "files"
+                  },
+                  "value": {
+                    "Conditional": {
+                      "branches": [
+                        {
+                          "condition": {
+                            "Ident": {
+                              "name": "veto"
+                            }
+                          },
+                          "body": {
+                            "ListLiteral": {
+                              "elements": [
+                                {
+                                  "StringLiteral": {
+                                    "parts": [
+                                      {
+                                        "Text": "src/App.java"
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ],
+                      "else_body": {
+                        "ListLiteral": {
+                          "elements": [
+                            {
+                              "StringLiteral": {
+                                "parts": [
+                                  {
+                                    "Text": "build.gradle"
+                                  }
+                                ]
+                              }
+                            },
+                            {
+                              "StringLiteral": {
+                                "parts": [
+                                  {
+                                    "Text": "path, with spaces.java"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "branch"
+                  },
+                  "value": {
+                    "StringLiteral": {
+                      "parts": [
+                        {
+                          "Text": "campaign-123"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "go_fix"
+                  },
+                  "value": {
+                    "Not": {
+                      "operand": {
+                        "Ident": {
+                          "name": "veto"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "allowed"
+                  },
+                  "value": {
+                    "LogicalOp": {
+                      "left": {
+                        "Not": {
+                          "operand": {
+                            "Ident": {
+                              "name": "require_veto"
+                            }
+                          }
+                        }
+                      },
+                      "op": "Or",
+                      "right": {
+                        "Not": {
+                          "operand": {
+                            "Ident": {
+                              "name": "veto"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "InvariantBlock": {
+                  "name": {
+                    "name": "Veto"
+                  },
+                  "body": {
+                    "LogicalOp": {
+                      "left": {
+                        "Ident": {
+                          "name": "passed"
+                        }
+                      },
+                      "op": "Implies",
+                      "right": {
+                        "Not": {
+                          "operand": {
+                            "Ident": {
+                              "name": "veto"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "Block": {
+          "kind": "Given",
+          "name": null,
+          "items": [
+            {
+              "kind": {
+                "Assignment": {
+                  "name": {
+                    "name": "item"
+                  },
+                  "value": {
+                    "Ident": {
+                      "name": "Decision"
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "Block": {
+          "kind": "Rule",
+          "name": {
+            "name": "Approve"
+          },
+          "items": [
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "when",
+                  "value": {
+                    "Call": {
+                      "function": {
+                        "Ident": {
+                          "name": "Inspect"
+                        }
+                      },
+                      "args": []
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "requires",
+                  "value": {
+                    "Comparison": {
+                      "left": {
+                        "MemberAccess": {
+                          "object": {
+                            "Ident": {
+                              "name": "item"
+                            }
+                          },
+                          "field": {
+                            "name": "phase"
+                          }
+                        }
+                      },
+                      "op": "Eq",
+                      "right": {
+                        "Ident": {
+                          "name": "inputs"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "requires",
+                  "value": {
+                    "MemberAccess": {
+                      "object": {
+                        "Ident": {
+                          "name": "item"
+                        }
+                      },
+                      "field": {
+                        "name": "allowed"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "ensures",
+                  "value": {
+                    "Comparison": {
+                      "left": {
+                        "MemberAccess": {
+                          "object": {
+                            "Ident": {
+                              "name": "item"
+                            }
+                          },
+                          "field": {
+                            "name": "phase"
+                          }
+                        }
+                      },
+                      "op": "Eq",
+                      "right": {
+                        "Ident": {
+                          "name": "done"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "ensures",
+                  "value": {
+                    "Comparison": {
+                      "left": {
+                        "MemberAccess": {
+                          "object": {
+                            "Ident": {
+                              "name": "item"
+                            }
+                          },
+                          "field": {
+                            "name": "passed"
+                          }
+                        }
+                      },
+                      "op": "Eq",
+                      "right": {
+                        "BoolLiteral": {
+                          "value": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "Block": {
+          "kind": "Rule",
+          "name": {
+            "name": "Reject"
+          },
+          "items": [
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "when",
+                  "value": {
+                    "Call": {
+                      "function": {
+                        "Ident": {
+                          "name": "Inspect"
+                        }
+                      },
+                      "args": []
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "requires",
+                  "value": {
+                    "Comparison": {
+                      "left": {
+                        "MemberAccess": {
+                          "object": {
+                            "Ident": {
+                              "name": "item"
+                            }
+                          },
+                          "field": {
+                            "name": "phase"
+                          }
+                        }
+                      },
+                      "op": "Eq",
+                      "right": {
+                        "Ident": {
+                          "name": "inputs"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "requires",
+                  "value": {
+                    "Not": {
+                      "operand": {
+                        "MemberAccess": {
+                          "object": {
+                            "Ident": {
+                              "name": "item"
+                            }
+                          },
+                          "field": {
+                            "name": "allowed"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "ensures",
+                  "value": {
+                    "Comparison": {
+                      "left": {
+                        "MemberAccess": {
+                          "object": {
+                            "Ident": {
+                              "name": "item"
+                            }
+                          },
+                          "field": {
+                            "name": "phase"
+                          }
+                        }
+                      },
+                      "op": "Eq",
+                      "right": {
+                        "Ident": {
+                          "name": "done"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "kind": {
+                "Clause": {
+                  "keyword": "ensures",
+                  "value": {
+                    "Comparison": {
+                      "left": {
+                        "MemberAccess": {
+                          "object": {
+                            "Ident": {
+                              "name": "item"
+                            }
+                          },
+                          "field": {
+                            "name": "passed"
+                          }
+                        }
+                      },
+                      "op": "Eq",
+                      "right": {
+                        "BoolLiteral": {
+                          "value": false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "diagnostics": []
+}

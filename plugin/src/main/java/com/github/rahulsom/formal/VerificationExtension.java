@@ -98,12 +98,12 @@ public abstract class VerificationExtension {
     public abstract ListProperty<String> getArguments();
 
     /**
-     * Whether TLC primary configurations and Alloy export plans produce conformance data.
+     * Whether primary TLC configurations and Alloy or Allium export plans produce conformance data.
      * When enabled, Java tests depend on verification, track dump and TSV exports, and receive
      * {@code formal.<language>.exportDirectory}.
-     * Allium adapters can use the same test wiring for their application-generated tables.
+     * Allium finite snapshot exports require sibling export plans.
      *
-     * @return whether TLC primary configurations and Alloy export plans produce conformance data
+     * @return whether the verifier produces conformance data
      */
     public abstract Property<Boolean> getExportStates();
 

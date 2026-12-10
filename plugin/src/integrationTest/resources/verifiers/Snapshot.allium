@@ -1,0 +1,29 @@
+-- allium: 3
+enum Phase { inputs | done }
+entity Decision {
+    veto: Boolean
+    phase: Phase
+    passed: Boolean
+    require_veto: true
+    author: if veto: "human" else: "bot"
+    files: if veto: ["src/App.java"] else: ["build.gradle", "path, with spaces.java"]
+    branch: "campaign-123"
+    go_fix: not veto
+    allowed: not require_veto or not veto
+    invariant Veto { passed implies not veto }
+}
+given { item: Decision }
+rule Approve {
+    when: Inspect()
+    requires: item.phase = inputs
+    requires: item.allowed
+    ensures: item.phase = done
+    ensures: item.passed = true
+}
+rule Reject {
+    when: Inspect()
+    requires: item.phase = inputs
+    requires: not item.allowed
+    ensures: item.phase = done
+    ensures: item.passed = false
+}

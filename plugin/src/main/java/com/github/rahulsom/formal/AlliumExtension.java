@@ -21,6 +21,7 @@ public abstract class AlliumExtension extends VerificationExtension {
 
     /**
      * CLI commands to execute and validate for each model; defaults to {@code check}.
+     * A sibling finite export plan also requires {@code parse}, which the task adds automatically.
      *
      * @return CLI commands to execute and validate for each model; defaults to {@code check}
      */

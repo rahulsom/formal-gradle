@@ -1,2 +1,2 @@
-/** Framework-independent readers for model-generated JVM conformance test inputs. */
+/** Framework-independent state readers and finite Allium verification for JVM conformance checks. */
 package io.github.rahulsom.formal.support;
