@@ -22,11 +22,16 @@ It also normalizes whitespace in repository configuration and formal-verificatio
 Run `./gradlew spotlessApply` to apply formatting or `./gradlew spotlessCheck` to check it.
 The `.editorconfig` records editor defaults, and `.gitattributes` keeps line endings consistent across platforms.
 Generated build outputs, binary files, and Gradle wrapper scripts are excluded from formatting.
-Run `./gradlew :plugin:test` to test plugin behavior without downloading verifiers.
+Run `./gradlew :plugin:test` for unit and model conformance tests; this also resolves the pinned TLC verifier and checks the repository models.
 Run `./gradlew :plugin:integrationTest` to resolve real verifiers from GitHub and Maven Central into temporary consumer
 builds and run them against passing and failing specifications. `./gradlew :plugin:check` runs both suites.
 Run `./gradlew :docs:build` to render the guide from `docs/src/docs/asciidoc` to `docs/build/docs/asciidoc`.
 The guide includes the Kotlin DSL examples that TestKit executes in `plugin/src/integrationTest/resources/examples`.
+
+=== Self-verification
+
+The build uses a published version of the plugin to check its own link:src/main/tlaplus[TLA+ models].
+Run `./gradlew tlc` to check the models, or `./gradlew check` to include Java conformance tests against their exported states.
 
 === Continuous integration
 

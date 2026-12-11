@@ -26,6 +26,12 @@ plugins {
     id("com.github.rahulsom.waena.root") version "0.29.0" apply false
     id("com.github.rahulsom.waena.published") version "0.29.0" apply false
     id("com.diffplug.spotless") version "8.12.0"
+    id("io.github.rahulsom.formal.tlaplus") version "0.1.0-rc.4"
+}
+
+tlaplus {
+    repository()
+    exportStates.set(true)
 }
 
 val supportsWaena = GradleVersion.current().baseVersion >= GradleVersion.version("9.0")

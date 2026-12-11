@@ -11,6 +11,8 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -223,18 +225,43 @@ record AlliumDistribution(String classifier, String extension, String executable
 
     private void extractLauncher(Path download, Path launcher, ArchiveOperations archives) throws IOException {
         var files = extension.equals("zip") ? archives.zipTree(download.toFile()) : archives.tarTree(download.toFile());
+        stageAndPublish(
+                launcher,
+                staged -> {
+                    var matches = files.matching(pattern -> pattern.include("**/" + executable))
+                            .getFiles();
+                    if (matches.size() != 1) {
+                        throw new IOException("Expected one " + executable + " in " + fileName());
+                    }
+                    Files.copy(matches.iterator().next().toPath(), staged, StandardCopyOption.REPLACE_EXISTING);
+                },
+                (staged, target) -> Files.move(
+                        staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING));
+    }
+
+    @FunctionalInterface
+    interface LauncherWriter {
+        void write(Path staged) throws IOException;
+    }
+
+    @FunctionalInterface
+    interface LauncherMover {
+        void move(Path staged, Path target) throws IOException;
+    }
+
+    static void stageAndPublish(Path launcher, LauncherWriter writer, LauncherMover mover) throws IOException {
         Path staged = Files.createTempFile(launcher.getParent(), "launcher-", ".tmp");
         try {
-            var matches = files.matching(pattern -> pattern.include("**/" + executable))
-                    .getFiles();
-            if (matches.size() != 1) {
-                throw new IOException("Expected one " + executable + " in " + fileName());
-            }
-            Files.copy(matches.iterator().next().toPath(), staged, StandardCopyOption.REPLACE_EXISTING);
+            writer.write(staged);
             if (File.separatorChar != '\\' && !staged.toFile().setExecutable(true, true)) {
-                throw new IOException("Could not make " + executable + " executable");
+                throw new IOException("Could not make " + launcher.getFileName() + " executable");
             }
-            Files.move(staged, launcher, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                mover.move(staged, launcher);
+            } catch (AccessDeniedException | FileAlreadyExistsException failure) {
+                // Windows can reject a racing replacement after another caller publishes this verified archive.
+                if (!Files.isRegularFile(launcher)) throw failure;
+            }
         } finally {
             Files.deleteIfExists(staged);
         }
