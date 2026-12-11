@@ -69,7 +69,14 @@ tasks.processResources {
     }
 }
 
-tasks.test { systemProperty("formalGradleVersion", project.version.toString()) }
+tasks.test {
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    systemProperty("formalGradleVersion", project.version.toString())
+    val states = rootProject.layout.buildDirectory.dir("formal/tlaplus")
+    inputs.dir(states).withPropertyName("formalModels").withPathSensitivity(PathSensitivity.RELATIVE)
+    dependsOn(rootProject.tasks.named("tlc"))
+    systemProperty("formal.tlaplus.exportDirectory", states.get().asFile.absolutePath)
+}
 
 tasks.check {
     dependsOn(testing.suites.named("integrationTest"))
