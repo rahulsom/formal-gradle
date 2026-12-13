@@ -1,0 +1,7 @@
+package com.github.rahulsom.formal
+exitCode
+schema enum Schema OBJECT=object MALFORMED=malformed ARRAY=array TRAILING=trailing DUPLICATE=duplicate INVALID_DIAGNOSTICS=invalidDiagnostics INVALID_FINDINGS=invalidFindings INVALID_DIAGNOSTIC=invalidDiagnostic
+diagnostics enum Diagnostics NONE=none WARNING=warning ERROR=error MIXED_CASE=mixedCase MIXED=mixed
+findings
+phase enum Phase OBSERVED=observed DECIDED=decided
+accepted
