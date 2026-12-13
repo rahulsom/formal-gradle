@@ -28,7 +28,11 @@ plugins {
     id("com.diffplug.spotless") version "8.12.0"
 }
 
-val supportsWaena = GradleVersion.current().baseVersion >= GradleVersion.version("9.0")
+// Waena needs Gradle 9's Groovy runtime; JReleaser still uses APIs removed in Gradle 10.
+val supportsWaena = GradleVersion.current().baseVersion.let {
+    it >= GradleVersion.version("9.0") && it < GradleVersion.version("10.0")
+}
+extra.set("supportsWaena", supportsWaena)
 if (supportsWaena) {
     apply(plugin = "com.github.rahulsom.waena.root")
 }

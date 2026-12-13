@@ -4,10 +4,10 @@ plugins {
     id("com.github.rahulsom.waena.published") apply false
 }
 
-if (GradleVersion.current().baseVersion >= GradleVersion.version("9.0")) {
+if (rootProject.extra["supportsWaena"] as Boolean) {
     apply(plugin = "com.github.rahulsom.waena.published")
 } else {
-    // Waena's release plugins require the Groovy runtime bundled with Gradle 9.
+    // Keep local publications available when Waena's release tooling is incompatible.
     publishing.publications.register<MavenPublication>("nebula") {
         from(components["java"])
     }

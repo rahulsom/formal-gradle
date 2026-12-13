@@ -34,16 +34,6 @@ The integration suite loads the current plugin in a Gradle TestKit build to chec
 TLC checks the expected counterexample scenarios, and the Java conformance tests replay the exported states from the primary models.
 Run `./gradlew :plugin:integrationTest` or `./gradlew check` for these checks.
 
-=== Continuous integration
-
-The link:.github/workflows/build.yml[Build workflow] runs on pull requests, pushes to `main`, and release tags.
-It tests Ubuntu and Windows with JDK 17, 21, and 25 against the wrapper and Gradle 8.14.8, the latest Gradle 8 release.
-Gradle 8 is excluded on JDK 25 because running Gradle on Java 25 requires Gradle 9.1 or newer.
-The remaining ten combinations run the plugin tests and build the guide.
-Only the Ubuntu wrapper build on JDK 17 uploads the guide for deployment.
-Use `Build result` as the required status check for the matrix.
-Run `gh actions-lock` after changing action versions to refresh the workflow dependency lockfile.
-
 === Publishing
 
 Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A successful build on `main` deploys
