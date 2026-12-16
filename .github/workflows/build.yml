@@ -18,12 +18,13 @@ jobs:
   build:
     name: Build (${{ matrix.runner }}, JDK ${{ matrix.jdk }}, Gradle ${{ matrix.gradle }})
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.gradle == 'nightly' }}
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-latest, windows-latest]
         jdk: ["17", "21", "25"]
-        gradle: [wrapper, "8.14.8"]
+        gradle: [wrapper, "8.14.8", current, nightly]
         exclude:
           # Running on Java 25 requires Gradle 9.1 or newer.
           - jdk: "25"
