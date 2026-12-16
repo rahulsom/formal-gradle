@@ -586,6 +586,282 @@ class VerificationPluginTest {
     }
 
     @Test
+    void generatesBindingsIndependentlyOfTlcAndRemovesDeletedBindings() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+            plugins {
+                java
+                id("io.github.rahulsom.formal.tlaplus")
+            }
+            tlaplus {
+                sourceDirectory.set(layout.projectDirectory.dir("specs"))
+            }
+            """);
+        var models = Files.createDirectories(project.resolve("specs/inventory"));
+        var schema = models.resolve("Stock.bindings");
+        Files.writeString(schema, """
+            package sample
+            count int
+            actions enum[] Action ADD=add REMOVE=remove
+            """);
+        var source = project.resolve("build/generated/sources/tlc/test/java/sample/StockState.java");
+        var first = runner("generateTlcBindings", "--offline", "--configuration-cache")
+                .build();
+        assertOutcome(first, ":generateTlcBindings", SUCCESS);
+        assertEquals(null, first.task(":tlc"));
+        var javaSource = Files.readString(source);
+        assertTrue(javaSource.contains("int count, List<Action> actions"));
+        assertTrue(javaSource.contains("\"inventory/Stock.tla\""));
+        assertTrue(javaSource.contains("case \"add\" -> ADD;"));
+
+        var second = runner("generateTlcBindings", "--offline", "--configuration-cache")
+                .build();
+        assertOutputContains(second, "Reusing configuration cache.");
+        assertOutcome(second, ":generateTlcBindings", TaskOutcome.UP_TO_DATE);
+
+        Files.delete(schema);
+        assertOutcome(
+                runner("generateTlcBindings", "--offline", "--configuration-cache")
+                        .build(),
+                ":generateTlcBindings",
+                SUCCESS);
+        assertFalse(Files.exists(source));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"allium, Allium, allium", "alloy, Alloy, als"})
+    void generatesAndReplaysTableBindingsByDefault(String language, String taskSuffix, String extension)
+            throws Exception {
+        useUpstreamRepositories();
+        var models = Files.createDirectories(project.resolve("src/main/" + language + "/inventory"));
+        var plan = models.resolve("Stock.export");
+        var schema = models.resolve("Stock.bindings");
+        var inputRow = """
+            package sample
+            accepted boolean
+            contents string[]
+            label enum Label FIRST=%s SECOND=%s
+            """;
+        if (language.equals("allium")) {
+            fixture("Snapshot.allium", "src/main/allium/inventory/Stock.allium");
+            Files.writeString(plan, """
+                initial phase inputs
+                initial passed false
+                input blocked veto
+                output accepted passed
+                output contents files
+                output label author
+                uppercase label
+                coverage passed
+                """);
+            Files.writeString(schema, inputRow.formatted("BOT", "HUMAN"));
+        } else {
+            Files.writeString(models.resolve("Stock." + extension), """
+                abstract sig Availability {}
+                one sig InStock, SoldOut extends Availability {}
+                pred available[x: Availability] { x = InStock }
+                fun artifacts[x: Availability]: set String { x = InStock => "build.gradle" else "src/App.java" }
+                pred Export { all x: Availability | some artifacts[x] }
+                run Export for 2 expect 1
+                """);
+            Files.writeString(plan, """
+                input label Availability
+                output accepted available
+                strings contents artifacts label
+                map label InStock=ready SoldOut=empty
+                """);
+            Files.writeString(schema, inputRow.formatted("ready", "empty"));
+        }
+        var buildFile = project.resolve("build.gradle.kts");
+        var build = Files.readString(buildFile).replace("plugins {", "plugins {\n    java");
+        var support = Class.forName("io.github.rahulsom.formal.support.StateTable")
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI();
+        var jackson = Class.forName("com.fasterxml.jackson.core.JsonFactory")
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI();
+        Files.writeString(buildFile, build + """
+            configurations.named("formalVerificationSupport") { dependencies.clear() }
+            dependencies {
+                testImplementation(files(uri("%s"), uri("%s")))
+                testImplementation("junit:junit:4.13.2")
+            }
+            %s {
+                exportStates.set(true)
+                exportDirectory.set(layout.buildDirectory.dir("custom-exports"))
+            }
+            """.formatted(support, jackson, language));
+        var tests = Files.createDirectories(project.resolve("src/test/java"));
+        Files.writeString(tests.resolve("StockTest.java"), """
+            import org.junit.Test;
+            import static org.junit.Assert.*;
+            import sample.StockState;
+
+            public class StockTest {
+                @Test public void replaysTypedRows() {
+                    try (var states = StockState.stream()) {
+                        var rows = states.toList();
+                        assertEquals(2, rows.size());
+                        var first = rows.stream().filter(StockState::accepted).findFirst().orElseThrow();
+                        assertEquals(StockState.Label.FIRST, first.label());
+                        assertTrue(first.contents().contains("build.gradle"));
+                        var second = rows.stream().filter(row -> !row.accepted()).findFirst().orElseThrow();
+                        assertEquals(StockState.Label.SECOND, second.label());
+                        assertEquals(java.util.List.of("src/App.java"), second.contents());
+                    }
+                }
+            }
+            """);
+
+        String task = ":generate" + taskSuffix + "Bindings";
+        String verifier = ":" + language + "Check";
+        var compile = runner("compileTestJava", "--configuration-cache").build();
+        assertOutcome(compile, task, SUCCESS);
+        assertOutcome(compile, ":compileTestJava", SUCCESS);
+        assertEquals(null, compile.task(verifier));
+
+        var tested = runner("test", "--configuration-cache").build();
+        assertOutcome(tested, verifier, SUCCESS);
+        assertOutcome(tested, ":test", SUCCESS);
+        assertTrue(Files.isRegularFile(project.resolve("build/test-results/test/TEST-StockTest.xml")));
+        assertTrue(Files.isRegularFile(project.resolve("build/custom-exports/inventory/Stock.states.tsv")));
+        assertOutputContains(runner("test", "--configuration-cache").build(), "Reusing configuration cache.");
+
+        Files.writeString(plan, Files.readString(plan).replace("output accepted ", "output renamed "));
+        var invalid =
+                runner("compileTestJava", "--offline", "--configuration-cache").buildAndFail();
+        assertOutcome(invalid, task, FAILED);
+        assertOutputContains(invalid, "Column 'accepted' is not exported by Stock.export");
+        assertEquals(null, invalid.task(verifier));
+
+        Files.delete(plan);
+        var missing = runner(task, "--offline").buildAndFail();
+        assertOutputContains(missing, "Missing sibling export plan Stock.export");
+
+        Files.writeString(buildFile, "\n" + language + " { generateBindings.set(false) }\n", StandardOpenOption.APPEND);
+        assertOutcome(runner(task, "--offline").build(), task, SUCCESS);
+        assertFalse(Files.exists(
+                project.resolve("build/generated/sources/" + language + "/test/java/sample/StockState.java")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"tlaplus, Tlc, tla, tlc", "allium, Allium, allium, alliumCheck", "alloy, Alloy, als, alloyCheck"})
+    void infersBindingsAtCompilationWithoutRunningVerifiers(
+            String language, String taskSuffix, String extension, String verifier) throws Exception {
+        var models = Files.createDirectories(project.resolve("src/main/" + language + "/nested"));
+        var model = models.resolve("Stock." + extension);
+        var plan = models.resolve("Stock.export");
+        switch (language) {
+            case "tlaplus" -> {
+                Files.writeString(model, """
+                    ---- MODULE Stock ----
+                    EXTENDS Integers, Sequences
+                    VARIABLES ready,
+                              count, labels, bookkeeping
+                    Counts == -2..2
+                    TypeOK == BindingTypeOK /\\ bookkeeping \\in Nat
+                    BindingTypeOK == /\\ ready \\in BOOLEAN
+                              /\\ count \\in Counts
+                              /\\ labels \\in Seq(STRING)
+                    ====
+                    """);
+                Files.writeString(models.resolve("Stock.cfg"), "INVARIANT TypeOK\n");
+            }
+            case "allium" -> {
+                Files.writeString(model, """
+                    -- allium: 3
+                    entity Stock {
+                        ready: Boolean
+                        labels: ["a", "b"]
+                    }
+                    """);
+                Files.writeString(plan, "input ready ready\noutput labels labels\n");
+            }
+            case "alloy" -> {
+                Files.writeString(model, """
+                    sig Stock {}
+                    // fun ready: set Stock { Stock }
+                    pred ready[x: Stock] { some x }
+                    fun labels[x: Stock]: set String { "a" }
+                    """);
+                Files.writeString(plan, "output ready ready\nstrings labels labels\n");
+            }
+            default -> throw new AssertionError(language);
+        }
+        var buildFile = project.resolve("build.gradle.kts");
+        var build = Files.readString(buildFile).replace("plugins {", "plugins {\n    java");
+        var support = Class.forName("io.github.rahulsom.formal.support.StateTable")
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI();
+        Files.writeString(buildFile, build + """
+            configurations.named("formalVerificationSupport") { dependencies.clear() }
+            dependencies { testImplementation(files(uri("%s"))) }
+            %s {
+                bindingPackage.set("sample")
+                commandLine.set(listOf("never-run-this-verifier"))
+                exportStates.set(true)
+            }
+            """.formatted(support, language));
+        var tests = Files.createDirectories(project.resolve("src/test/java"));
+        Files.writeString(tests.resolve("StockFixture.java"), """
+            import sample.StockState;
+            class StockFixture {
+                boolean ready(StockState state) { return state.ready(); }
+                java.util.List<String> labels(StockState state) { return state.labels(); }
+            }
+            """);
+
+        String task = ":generate" + taskSuffix + "Bindings";
+        var compile =
+                runner("compileTestJava", "--offline", "--configuration-cache").build();
+        assertOutcome(compile, task, SUCCESS);
+        assertOutcome(compile, ":compileTestJava", SUCCESS);
+        assertEquals(null, compile.task(":" + verifier));
+        if (language.equals("tlaplus")) {
+            var generated = project.resolve("build/generated/sources/tlc/test/java/sample/StockState.java");
+            assertFalse(Files.readString(generated).contains("bookkeeping"));
+        }
+        var cached =
+                runner("compileTestJava", "--offline", "--configuration-cache").build();
+        assertOutputContains(cached, "Reusing configuration cache.");
+        assertOutcome(cached, task, TaskOutcome.UP_TO_DATE);
+
+        // An edit to the model invalidates generation. An explicit type can resolve the ambiguity.
+        if (language.equals("tlaplus")) {
+            Files.writeString(model, Files.readString(model).replace("Seq(STRING)", "UnknownDomain"));
+        } else if (language.equals("allium")) {
+            Files.writeString(model, Files.readString(model).replace("[\"a\", \"b\"]", "[]"));
+        } else {
+            Files.writeString(model, Files.readString(model).replace("pred ready", "pred other"));
+        }
+        var invalid =
+                runner("compileTestJava", "--offline", "--configuration-cache").buildAndFail();
+        assertOutcome(invalid, task, FAILED);
+        assertOutputContains(
+                invalid, "Cannot infer type for '" + (language.equals("alloy") ? "ready" : "labels") + "'");
+        assertEquals(null, invalid.task(":" + verifier));
+
+        Files.writeString(models.resolve("Stock.bindings"), """
+            ready%s
+            labels%s
+            """.formatted(
+                        language.equals("alloy") ? " boolean" : "", language.equals("alloy") ? "" : " string[]"));
+        var overridden =
+                runner("compileTestJava", "--offline", "--configuration-cache").build();
+        assertOutcome(overridden, task, SUCCESS);
+        assertEquals(null, overridden.task(":" + verifier));
+        if (language.equals("tlaplus")) {
+            var generated = project.resolve("build/generated/sources/tlc/test/java/sample/StockState.java");
+            assertFalse(Files.readString(generated).contains("int count"));
+        }
+    }
+
+    @Test
     void leavesCustomLauncherExportsIntact() throws IOException {
         fixture("Valid.allium", "src/main/allium/Stock.allium");
         var owned = Files.createDirectories(project.resolve("launcher-exports")).resolve("owned.txt");

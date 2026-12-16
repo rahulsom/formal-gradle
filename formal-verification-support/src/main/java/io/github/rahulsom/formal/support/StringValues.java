@@ -46,4 +46,25 @@ final class StringValues {
             throw new IllegalArgumentException("Invalid JSON string list: " + value, e);
         }
     }
+
+    static List<Integer> integers(String value) {
+        try (var parser = JSON.createParser(value)) {
+            if (parser.nextToken() != JsonToken.START_ARRAY) {
+                throw new IllegalArgumentException("Expected an integer array: " + value);
+            }
+            var integers = new ArrayList<Integer>();
+            while (parser.nextToken() != JsonToken.END_ARRAY) {
+                if (parser.currentToken() != JsonToken.VALUE_NUMBER_INT) {
+                    throw new IllegalArgumentException("Expected an integer element: " + value);
+                }
+                integers.add(parser.getIntValue());
+            }
+            if (parser.nextToken() != null) {
+                throw new IllegalArgumentException("Unexpected content after integer array: " + value);
+            }
+            return List.copyOf(integers);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Invalid integer array: " + value, e);
+        }
+    }
 }

@@ -108,6 +108,18 @@ public abstract class VerificationExtension {
     public abstract Property<Boolean> getExportStates();
 
     /**
+     * Generates Java test bindings for source-relative {@code *.bindings} schemas. Enabled by default.
+     * @return whether to generate Java test bindings
+     */
+    public abstract Property<Boolean> getGenerateBindings();
+
+    /**
+     * Sets the default Java package and enables automatic binding discovery from selected specifications.
+     * @return the optional Java package for inferred bindings
+     */
+    public abstract Property<String> getBindingPackage();
+
+    /**
      * Directory for exported data; defaults to {@code build/formal/<language>}.
      *
      * @return directory for exported data; defaults to {@code build/formal/<language>}

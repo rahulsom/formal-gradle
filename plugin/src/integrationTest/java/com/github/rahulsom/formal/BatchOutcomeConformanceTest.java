@@ -27,7 +27,7 @@ class BatchOutcomeConformanceTest {
     Path directory;
 
     static List<Map<String, String>> finished() {
-        var exports = Path.of(System.getProperty("formal.tlaplus.exportDirectory"));
+        var exports = SelfVerification.exports();
         return TlcStates.read(
                         exports.resolve("BatchOutcome.states.dump"),
                         List.of("outcomes", "processed", "failures", "phase", "accepted"))

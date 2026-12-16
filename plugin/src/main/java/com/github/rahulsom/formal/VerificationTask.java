@@ -2,6 +2,7 @@ package com.github.rahulsom.formal;
 
 import io.github.rahulsom.formal.support.AlliumCli;
 import io.github.rahulsom.formal.support.AlliumVerifier;
+import io.github.rahulsom.formal.support.TlcStates;
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -409,12 +410,8 @@ public abstract class VerificationTask extends DefaultTask {
                                     scenario.module().getFileName().toString().replace(".tla", ".cfg")))) {
                 var relativeModule =
                         getSourceDirectory().get().getAsFile().toPath().relativize(scenario.module());
-                var dump = getExportDirectory()
-                        .get()
-                        .getAsFile()
-                        .toPath()
-                        .resolve(relativeModule.resolveSibling(
-                                relativeModule.getFileName().toString().replaceFirst("\\.tla$", ".states")));
+                var dump = TlcStates.dumpPrefix(
+                        getExportDirectory().get().getAsFile().toPath(), relativeModule);
                 Files.createDirectories(dump.getParent());
                 command.addAll(List.of("-dump", dump.toString()));
             }

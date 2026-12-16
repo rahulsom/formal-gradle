@@ -65,4 +65,24 @@ class StateTableTest {
         assertEquals(List.of(), StateTable.stringList("[]"));
         assertEquals(List.of("a\"b", "c\\d"), StateTable.stringList("[\"a\\\"b\", \"c\\\\d\"]"));
     }
+
+    @Test
+    void decodesTypedTsvCellsAndReportsTheInvalidColumn() throws Exception {
+        var table = directory.resolve("typed.tsv");
+        Files.writeString(table, "literal\tcount\tids\tactive\nTRUE\t-3\t[]\tFALSE\n");
+        var columns = List.of("literal", "count", "ids", "active");
+        try (var rows = StateTable.stream(table, columns, values -> {
+            assertEquals("TRUE", values.text("literal"));
+            assertEquals(-3, values.integer("count"));
+            assertEquals(List.of(), values.integers("ids"));
+            return values.bool("active");
+        })) {
+            assertEquals(List.of(false), rows.toList());
+        }
+        try (var rows = StateTable.stream(table, columns, values -> values.bool("count"))) {
+            var failure = assertThrows(IllegalArgumentException.class, rows::toList);
+            assertTrue(failure.getMessage().contains("typed.tsv"));
+            assertTrue(failure.getMessage().contains("count"));
+        }
+    }
 }

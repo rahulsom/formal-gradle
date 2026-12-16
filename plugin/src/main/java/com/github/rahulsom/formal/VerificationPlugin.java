@@ -2,6 +2,7 @@ package com.github.rahulsom.formal;
 
 import java.io.File;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.gradle.api.GradleException;
@@ -13,6 +14,8 @@ import org.gradle.api.artifacts.result.ResolvedArtifactResult;
 import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
+import org.gradle.api.file.FileTree;
+import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.testing.Test;
@@ -38,8 +41,11 @@ abstract class VerificationPlugin implements Plugin<Project> {
     public void apply(Project project) {
         project.getPluginManager().apply(LifecycleBasePlugin.class);
         project.getPluginManager().apply(ConformanceTestPlugin.class);
-        Class<? extends VerificationExtension> extensionType =
-                tool == VerificationTask.Tool.ALLIUM ? AlliumExtension.class : VerificationExtension.class;
+        Class<? extends VerificationExtension> extensionType = switch (tool) {
+            case ALLIUM -> AlliumExtension.class;
+            case TLC -> TlaPlusExtension.class;
+            case ALLOY -> VerificationExtension.class;
+        };
         VerificationExtension extension = project.getExtensions().create(name, extensionType);
         extension
                 .getSourceDirectory()
@@ -50,6 +56,7 @@ abstract class VerificationPlugin implements Plugin<Project> {
         extension.getJvmArguments().convention(List.of("-Xmx512m"));
         extension.getArguments().convention(tool == VerificationTask.Tool.TLC ? TlcDistribution.ARGUMENTS : List.of());
         extension.getExportStates().convention(false);
+        extension.getGenerateBindings().convention(true);
         extension.getRequireExpectations().convention(false);
         extension
                 .getExportDirectory()
@@ -161,7 +168,56 @@ abstract class VerificationPlugin implements Plugin<Project> {
                             test.getJvmArgumentProviders().add(arguments);
                         }));
 
+        registerBindings(project, extension, specifications);
         project.getTasks().named(LifecycleBasePlugin.CHECK_TASK_NAME).configure(task -> task.dependsOn(verify));
+    }
+
+    private void registerBindings(Project project, VerificationExtension extension, Provider<FileTree> specifications) {
+        var format = StateBindings.Format.valueOf(tool.name());
+        String language = tool.name().toLowerCase(Locale.ROOT);
+        String taskSuffix = switch (tool) {
+            case TLC -> "Tlc";
+            case ALLOY -> "Alloy";
+            case ALLIUM -> "Allium";
+        };
+        var files = project.files(extension.getSourceDirectory())
+                .getAsFileTree()
+                .matching(patterns -> {
+                    patterns.include("**/*.bindings", "**/*" + format.extension);
+                    if (tool != VerificationTask.Tool.TLC) {
+                        patterns.include("**/*.export");
+                    }
+                });
+        var empty = project.files();
+        var selected = project.files(specifications);
+        var infer = extension.getBindingPackage().map(ignored -> true).orElse(false);
+        var generate = project.getTasks()
+                .register("generate" + taskSuffix + "Bindings", StateBindingsTask.class, task -> {
+                    task.setDescription("Generates Java test bindings for " + taskSuffix + " state exports.");
+                    task.getFormat().set(format);
+                    task.getBindingPackage().set(extension.getBindingPackage());
+                    task.getSpecifications()
+                            .from(extension
+                                    .getGenerateBindings()
+                                    .zip(infer, (enabled, discover) -> enabled && discover ? selected : empty));
+                    task.getSourceDirectory().set(extension.getSourceDirectory());
+                    task.getBindingFiles()
+                            .from(extension.getGenerateBindings().map(enabled -> enabled ? files : empty));
+                    task.getOutputDirectory()
+                            .set(project.getLayout()
+                                    .getBuildDirectory()
+                                    .dir("generated/sources/" + language + "/test/java"));
+                });
+        var generated = project.files(generate.flatMap(StateBindingsTask::getOutputDirectory))
+                .builtBy(generate);
+        var enabledSources = extension.getGenerateBindings().map(enabled -> enabled ? generated : empty);
+        project.getPluginManager()
+                .withPlugin(
+                        "java",
+                        ignored -> project.getExtensions()
+                                .getByType(JavaPluginExtension.class)
+                                .getSourceSets()
+                                .named("test", test -> test.getJava().srcDir(enabledSources)));
     }
 
     private Configuration toolConfiguration(Project project, Supplier<String> defaultCoordinates) {

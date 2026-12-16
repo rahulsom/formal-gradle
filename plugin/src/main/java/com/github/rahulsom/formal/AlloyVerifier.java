@@ -94,17 +94,9 @@ final class AlloyVerifier {
         for (var sig : world.getAllReachableSigs()) {
             sigs.put(sig.label.replace("this/", ""), sig);
         }
-        var instructions = Files.readAllLines(plan).stream()
-                .filter(line -> !line.isBlank())
-                .map(line -> line.split(" ", 3))
-                .toList();
-        var columns = instructions.stream()
-                .filter(column -> !List.of("map", "replace").contains(column[0]))
-                .toList();
-        if (columns.isEmpty() || instructions.stream().anyMatch(column -> column.length != 3)) {
-            throw new IllegalArgumentException(
-                    "Export instructions require an operation, column, and expression: " + plan);
-        }
+        var exportPlan = AlloyExportPlan.read(plan);
+        var instructions = exportPlan.instructions();
+        var columns = exportPlan.columns();
         var inputs =
                 columns.stream().filter(column -> column[0].equals("input")).toList();
         var domains = new ArrayList<List<Sig>>();

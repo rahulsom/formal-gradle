@@ -37,7 +37,7 @@ class ConcurrentProvisioningConformanceTest {
     Path directory;
 
     private static List<Map<String, String>> readStates() {
-        var exports = Path.of(System.getProperty("formal.tlaplus.exportDirectory"));
+        var exports = SelfVerification.exports();
         return TlcStates.read(
                 exports.resolve("ConcurrentProvisioning.states.dump"),
                 List.of("sameArchive", "phase1", "phase2", "temp1", "temp2", "cacheA", "cacheB", "schedule"));

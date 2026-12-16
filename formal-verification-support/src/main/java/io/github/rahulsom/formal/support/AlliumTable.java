@@ -42,17 +42,7 @@ public final class AlliumTable {
      * @throws IllegalArgumentException if the model or plan uses unsupported syntax
      */
     public AlliumTable(Map<String, Object> ast, List<String> plan) {
-        plan = plan.stream().filter(line -> !line.isBlank()).toList();
-        for (var line : plan) {
-            var parts = line.split(" ", 3);
-            var expected = switch (parts[0]) {
-                case "initial", "input", "output", "witness", "map", "replace" -> 3;
-                case "uppercase", "coverage" -> 2;
-                default -> throw new IllegalArgumentException("Unknown export directive: " + line);
-            };
-            if (parts.length != expected || List.of(parts).stream().anyMatch(String::isBlank))
-                throw new IllegalArgumentException("Invalid export directive: " + line);
-        }
+        plan = checkedPlan(plan);
         coverage = plan.stream()
                 .filter(line -> line.startsWith("coverage "))
                 .map(line -> line.substring("coverage ".length()))
@@ -168,6 +158,57 @@ public final class AlliumTable {
         var domain = type.equals("Boolean") ? List.<Object>of(false, true) : enums.get(type);
         if (domain == null || domain.isEmpty()) throw new IllegalArgumentException("Unsupported input type: " + type);
         return domain;
+    }
+
+    /**
+     * Reads the column names emitted by a finite Allium export plan.
+     * @param plan the export plan lines
+     * @return input and output columns in export order
+     */
+    public static List<String> exportColumns(List<String> plan) {
+        return checkedPlan(plan).stream()
+                .map(line -> line.split(" ", 3))
+                .filter(AlliumTable::isExported)
+                .map(column -> column[1])
+                .toList();
+    }
+
+    /**
+     * Reads the field referenced by each exported column, in plan order.
+     * @param plan the export plan lines
+     * @return exported column names mapped to their source fields
+     */
+    public static Map<String, String> exportFields(List<String> plan) {
+        var fields = new LinkedHashMap<String, String>();
+        for (var column : checkedPlan(plan).stream()
+                .map(line -> line.split(" ", 3))
+                .filter(AlliumTable::isExported)
+                .toList()) {
+            if (fields.putIfAbsent(column[1], column[2]) != null) {
+                throw new IllegalArgumentException("Repeated export column: " + column[1]);
+            }
+        }
+        return java.util.Collections.unmodifiableMap(fields);
+    }
+
+    private static boolean isExported(String[] column) {
+        return column[0].equals("input") || column[0].equals("output");
+    }
+
+    private static List<String> checkedPlan(List<String> plan) {
+        var lines = plan.stream().filter(line -> !line.isBlank()).toList();
+        for (var line : lines) {
+            var parts = line.split(" ", 3);
+            int expected = switch (parts[0]) {
+                case "initial", "input", "output", "witness", "map", "replace" -> 3;
+                case "uppercase", "coverage" -> 2;
+                default -> throw new IllegalArgumentException("Unknown export directive: " + line);
+            };
+            if (parts.length != expected || List.of(parts).stream().anyMatch(String::isBlank)) {
+                throw new IllegalArgumentException("Invalid export directive: " + line);
+            }
+        }
+        return lines;
     }
 
     private void requireField(String name) {
@@ -294,9 +335,7 @@ public final class AlliumTable {
         var unseenWitnesses = new LinkedHashSet<>(
                 witnesses.stream().map(witness -> witness[1]).toList());
         try (var out = Files.newBufferedWriter(output)) {
-            var exported = columns.stream()
-                    .filter(column -> !column[0].equals("initial"))
-                    .toList();
+            var exported = columns.stream().filter(AlliumTable::isExported).toList();
             out.write(
                     String.join("\t", exported.stream().map(column -> column[1]).toList()) + "\n");
             while (more) {
