@@ -8,6 +8,8 @@ vars == <<cacheHit, offline, localMirror, checksumMatches, layout, interrupted,
           phase, staged, complete, cacheReady, cacheValidated, network, result>>
 
 \* Archives and previously published cache entries are immutable during an attempt.
+\* cacheHit means the launcher's bytes match its checksum receipt and it is executable or repairable.
+\* Missing or damaged receipts/launchers take the cache-miss path; recovery is also tested on disk.
 \* A verified cache entry must have come from an archive containing exactly one launcher.
 \* interrupted denotes a thrown extraction exception, not a bare thread interrupt flag.
 Init == /\ cacheHit \in BOOLEAN

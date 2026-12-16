@@ -1,9 +1,7 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -47,38 +45,37 @@ class VerificationPluginDefaultsTest {
         var task = (VerificationTask) project.getTasks().getByName(taskName);
         var check = project.getTasks().getByName("check");
 
-        assertEquals(
-                project.getLayout().getProjectDirectory().dir("src/main/" + language),
-                extension.getSourceDirectory().get());
-        assertEquals(List.of("**/" + pattern), extension.getIncludes().get());
-        assertEquals(List.of(), extension.getCommandLine().get());
-        assertEquals(
-                project.getLayout()
+        assertThat(extension.getSourceDirectory().get())
+                .isEqualTo(project.getLayout().getProjectDirectory().dir("src/main/" + language));
+        assertThat(extension.getIncludes().get()).isEqualTo(List.of("**/" + pattern));
+        assertThat(extension.getCommandLine().get()).isEqualTo(List.of());
+        assertThat(task.getReportDirectory().get())
+                .isEqualTo(project.getLayout()
                         .getBuildDirectory()
                         .dir("reports/" + language)
-                        .get(),
-                task.getReportDirectory().get());
-        assertTrue(check.getTaskDependencies().getDependencies(check).contains(task));
+                        .get());
+        assertThat(check.getTaskDependencies().getDependencies(check))
+                .anySatisfy(dependency -> assertThat(dependency).isSameAs(task));
         var distribution = project.getConfigurations().getByName(language + "Tool");
-        assertTrue(distribution.isCanBeResolved());
-        assertFalse(distribution.isCanBeConsumed());
-        assertTrue(project.getRepositories().isEmpty());
-        assertEquals(
-                Category.LIBRARY,
-                distribution
+        assertThat(distribution.isCanBeResolved()).isTrue();
+        assertThat(distribution.isCanBeConsumed()).isFalse();
+        assertThat(project.getRepositories()).isEmpty();
+        assertThat(distribution
                         .getAttributes()
                         .getAttribute(Category.CATEGORY_ATTRIBUTE)
-                        .getName());
-        assertEquals(
-                Usage.JAVA_RUNTIME,
-                distribution.getAttributes().getAttribute(Usage.USAGE_ATTRIBUTE).getName());
+                        .getName())
+                .isEqualTo(Category.LIBRARY);
+        assertThat(distribution
+                        .getAttributes()
+                        .getAttribute(Usage.USAGE_ATTRIBUTE)
+                        .getName())
+                .isEqualTo(Usage.JAVA_RUNTIME);
         if (!language.equals("allium")) {
-            assertEquals(
-                    LibraryElements.JAR,
-                    distribution
+            assertThat(distribution
                             .getAttributes()
                             .getAttribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE)
-                            .getName());
+                            .getName())
+                    .isEqualTo(LibraryElements.JAR);
         }
     }
 
@@ -90,18 +87,17 @@ class VerificationPluginDefaultsTest {
             project.getPluginManager().apply("java");
         }
         project.getPluginManager().apply("io.github.rahulsom.formal." + language);
-        assertEquals(javaFirst, project.getPluginManager().hasPlugin("java"));
+        assertThat(project.getPluginManager().hasPlugin("java")).isEqualTo(javaFirst);
         project.getPluginManager().apply("java");
         var dependencies =
                 project.getConfigurations().getByName("testImplementation").getAllDependencies();
-        assertEquals(1, dependencies.size());
+        assertThat(dependencies).hasSize(1);
         var support = (ExternalModuleDependency) dependencies.iterator().next();
-        assertEquals("io.github.rahulsom", support.getGroup());
-        assertEquals("formal-verification-support", support.getName());
-        assertEquals(
-                System.getProperty("formalGradleVersion"),
-                support.getVersionConstraint().getPreferredVersion());
-        assertTrue(support.getVersionConstraint().getRequiredVersion().isEmpty());
+        assertThat(support.getGroup()).isEqualTo("io.github.rahulsom");
+        assertThat(support.getName()).isEqualTo("formal-verification-support");
+        assertThat(support.getVersionConstraint().getPreferredVersion())
+                .isEqualTo(System.getProperty("formalGradleVersion"));
+        assertThat(support.getVersionConstraint().getRequiredVersion()).isEmpty();
     }
 
     @Test
@@ -110,12 +106,8 @@ class VerificationPluginDefaultsTest {
             project.getPluginManager().apply("io.github.rahulsom.formal." + language);
         }
         project.getPluginManager().apply("java");
-        assertEquals(
-                1,
-                project.getConfigurations()
-                        .getByName("testImplementation")
-                        .getAllDependencies()
-                        .size());
+        assertThat(project.getConfigurations().getByName("testImplementation").getAllDependencies())
+                .hasSize(1);
     }
 
     @ParameterizedTest
@@ -132,7 +124,7 @@ class VerificationPluginDefaultsTest {
         var actual = repository instanceof IvyArtifactRepository ivy
                 ? ivy.getUrl()
                 : ((MavenArtifactRepository) repository).getUrl();
-        assertEquals(upstream, actual.toString());
+        assertThat(actual.toString()).isEqualTo(upstream);
     }
 
     @ParameterizedTest
@@ -140,10 +132,10 @@ class VerificationPluginDefaultsTest {
     void rejectsHttpMirrorsBeforeRegisteringARepository(String language) {
         project.getPluginManager().apply("io.github.rahulsom.formal." + language);
         var extension = (VerificationExtension) project.getExtensions().getByName(language);
-        var error = assertThrows(
-                GradleException.class, () -> extension.repository("http://artifacts.example.com/releases"));
-        assertTrue(error.getMessage().contains("HTTPS or file"));
-        assertTrue(project.getRepositories().isEmpty());
+        var error = catchThrowable(() -> extension.repository("http://artifacts.example.com/releases"));
+        assertThat(error).isInstanceOf(GradleException.class);
+        assertThat(error.getMessage()).contains("HTTPS or file");
+        assertThat(project.getRepositories()).isEmpty();
     }
 
     @Test
@@ -151,13 +143,9 @@ class VerificationPluginDefaultsTest {
         project.getPluginManager().apply("io.github.rahulsom.formal.allium");
         var extension = project.getExtensions().getByType(AlliumExtension.class);
         extension.repository("https://artifacts.example.com/allium");
-        assertEquals(
-                "https://artifacts.example.com/allium",
-                extension.getDownloadBaseUrl().get());
+        assertThat(extension.getDownloadBaseUrl().get()).isEqualTo("https://artifacts.example.com/allium");
         extension.getDownloadBaseUrl().set("https://checksums.example.com/allium");
-        assertEquals(
-                "https://checksums.example.com/allium",
-                extension.getDownloadBaseUrl().get());
+        assertThat(extension.getDownloadBaseUrl().get()).isEqualTo("https://checksums.example.com/allium");
     }
 
     @Test
@@ -171,17 +159,17 @@ class VerificationPluginDefaultsTest {
         var matching =
                 VerifierSources.matching(directory, "**/*.als", List.of("selected/**"), List.of("**/Ignored.als"));
 
-        assertEquals(Set.of(selected.toFile()), matching.getFiles());
+        assertThat(matching.getFiles()).isEqualTo(Set.of(selected.toFile()));
     }
 
     @Test
     void onlyTlcConfigurationsWithASiblingModuleRequireTheJar() throws IOException {
         write("models/nested/Counter.cfg");
         write("models/Counter.tla");
-        assertFalse(needsTlcJar());
+        assertThat(needsTlcJar()).isFalse();
 
         write("models/nested/Counter.tla");
-        assertTrue(needsTlcJar());
+        assertThat(needsTlcJar()).isTrue();
     }
 
     private boolean needsTlcJar() {

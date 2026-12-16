@@ -1,9 +1,8 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.github.rahulsom.formal.support.TlcStates;
 import java.io.File;
@@ -70,22 +69,25 @@ class BatchOutcomeConformanceTest {
         extension.getCommandLine().set(List.of(java, "-cp", classpath, VerificationProcess.class.getName()));
         var task = (VerificationTask) project.getTasks().getByName("tlc");
         if (accepted) {
-            assertDoesNotThrow(task::verify);
+            assertThatCode(task::verify).doesNotThrowAnyException();
         } else {
-            var failure = assertThrows(GradleException.class, task::verify);
-            assertTrue(failure.getMessage().startsWith(failures + " specification(s) failed."), failure.getMessage());
+            var failure = catchThrowable(task::verify);
+            assertThat(failure).isInstanceOf(GradleException.class);
+            assertThat(failure.getMessage())
+                    .as(failure.getMessage())
+                    .startsWith(failures + " specification(s) failed.");
         }
         var reports = task.getReportDirectory().get().getAsFile().toPath();
         for (var i = 0; i < outcomes.size(); i++) {
             var log = Files.readString(reports.resolve("Scenario" + i + ".cfg/verification.log"));
-            assertTrue(log.contains(outcomes.get(i).equals("missing") ? "Missing TLA+ module" : "fixture executed"));
+            assertThat(log).contains(outcomes.get(i).equals("missing") ? "Missing TLA+ module" : "fixture executed");
         }
     }
 
     @Test
     void exportsEveryOrderedPairIncludingFailuresOnEitherSideOfSuccess() {
         var states = finished();
-        assertEquals(9, states.size());
+        assertThat(states).hasSize(9);
         var actual = states.stream()
                 .map(state -> TlcStates.stringTuple(state.get("outcomes")))
                 .collect(Collectors.toSet());
@@ -93,7 +95,7 @@ class BatchOutcomeConformanceTest {
         var expected = outcomes.stream()
                 .flatMap(first -> outcomes.stream().map(second -> List.of(first, second)))
                 .collect(Collectors.toSet());
-        assertEquals(expected, actual);
-        assertTrue(states.stream().allMatch(state -> state.get("processed").equals("2")));
+        assertThat(actual).isEqualTo(expected);
+        assertThat(states).allSatisfy(state -> assertThat(state).containsEntry("processed", "2"));
     }
 }

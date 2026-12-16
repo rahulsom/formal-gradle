@@ -1,6 +1,7 @@
 package io.github.rahulsom.formal.support;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,7 +29,7 @@ class AlliumCliTest {
             })
     void rejectsErrorsFindingsAndMalformedReportsEvenOnZeroExit(String json) throws Exception {
         var report = Files.writeString(directory.resolve("result.json"), json);
-        assertThrows(IOException.class, () -> AlliumCli.readReport(report, 0));
+        assertThatThrownBy(() -> AlliumCli.readReport(report, 0)).isInstanceOf(IOException.class);
     }
 
     @Test
@@ -36,17 +37,17 @@ class AlliumCliTest {
         var report = Files.writeString(
                 directory.resolve("parse.json"),
                 "{\"module\":{\"declarations\":[true,null,7,\"name\"]},\"diagnostics\":[{\"severity\":\"warning\"}]}");
-        assertTrue(AlliumCli.readReport(report, 0).containsKey("module"));
-        assertThrows(IOException.class, () -> AlliumCli.readReport(report, 1));
+        assertThat(AlliumCli.readReport(report, 0).containsKey("module")).isTrue();
+        assertThatThrownBy(() -> AlliumCli.readReport(report, 1)).isInstanceOf(IOException.class);
     }
 
     @Test
     void refusesAnAmbiguousExecutableInsteadOfChoosingAStaleVersion() throws Exception {
-        assertThrows(IOException.class, () -> AlliumCli.findExecutable(directory));
+        assertThatThrownBy(() -> AlliumCli.findExecutable(directory)).isInstanceOf(IOException.class);
         var first = Files.writeString(
                 Files.createDirectories(directory.resolve("first")).resolve("allium"), "");
-        assertEquals(first, AlliumCli.findExecutable(directory));
+        assertThat(AlliumCli.findExecutable(directory)).isEqualTo(first);
         Files.writeString(Files.createDirectories(directory.resolve("second")).resolve("allium.exe"), "");
-        assertThrows(IOException.class, () -> AlliumCli.findExecutable(directory));
+        assertThatThrownBy(() -> AlliumCli.findExecutable(directory)).isInstanceOf(IOException.class);
     }
 }

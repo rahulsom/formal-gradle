@@ -5,11 +5,13 @@ import io.github.rahulsom.formal.support.AlliumVerifier;
 import io.github.rahulsom.formal.support.TlcStates;
 import java.io.File;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -286,14 +288,53 @@ public abstract class VerificationTask extends DefaultTask {
      */
     @TaskAction
     public void verify() throws IOException {
-        Path sourceDirectory = getSourceDirectory().get().getAsFile().toPath();
-        File reportDirectory = getReportDirectory().get().getAsFile();
-        getFileSystemOperations().delete(spec -> spec.delete(reportDirectory));
-        if (getExportStates().get() && getCommandLine().get().isEmpty()) {
-            var exports = getExportDirectory().get().getAsFile();
+        var managed = getCommandLine().get().isEmpty();
+        var exporting = managed && getExportStates().get();
+        var exportDirectory = managed ? getExportDirectory().getOrNull() : null;
+        var exports =
+                exportDirectory == null ? null : exportDirectory.getAsFile().toPath();
+        if (exporting && exports == null)
+            throw new GradleException("exportDirectory must be configured when exports are enabled");
+        var reports = getReportDirectory().get().getAsFile().toPath();
+        if (Files.isSymbolicLink(reports)) throw new GradleException("reportDirectory must not be a symbolic link");
+        if (managed && exports != null) {
+            if (Files.isSymbolicLink(exports))
+                throw new GradleException("exportDirectory must not be a symbolic link for built-in verification");
+            var exportPath = exports.toFile().getCanonicalFile().toPath();
+            var reportPath = reports.toFile().getCanonicalFile().toPath();
+            if (passesThroughDirectory(exports, reportPath) || passesThroughDirectory(reports, exportPath))
+                throw new GradleException(
+                        "reportDirectory and exportDirectory must not overlap for built-in verification");
             getFileSystemOperations().delete(spec -> spec.delete(exports));
-            Files.createDirectories(exports.toPath());
         }
+        Path staged = null;
+        try {
+            if (exporting) {
+                Files.createDirectories(exports.toAbsolutePath().getParent());
+                staged = Files.createTempDirectory(exports.toAbsolutePath().getParent(), "exports-");
+            }
+            verifyBatch(staged == null ? exports : staged);
+            if (exporting) Files.move(staged, exports, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            if (staged != null) {
+                var temporary = staged;
+                getFileSystemOperations().delete(spec -> spec.delete(temporary));
+            }
+        }
+    }
+
+    private static boolean passesThroughDirectory(Path path, Path directory) throws IOException {
+        // Cleanup can remove a parent symlink even when the final output resolves outside that directory.
+        for (var current = path.toAbsolutePath(); current != null; current = current.getParent()) {
+            if (current.toFile().getCanonicalFile().toPath().startsWith(directory)) return true;
+        }
+        return false;
+    }
+
+    private void verifyBatch(Path exportRoot) throws IOException {
+        var sourceDirectory = getSourceDirectory().get().getAsFile().toPath();
+        var reportDirectory = getReportDirectory().get().getAsFile();
+        getFileSystemOperations().delete(spec -> spec.delete(reportDirectory));
         var specifications = getSpecifications().getFiles().stream().sorted().toList();
         Tool tool = getTool().get();
         var configuredCommand = getCommandLine().get();
@@ -311,7 +352,20 @@ public abstract class VerificationTask extends DefaultTask {
             Path report = reportDirectory.toPath().resolve(relative);
             Path log = report.resolve("verification.log");
             Files.createDirectories(log.getParent());
-            int status = runVerifier(tool, launcher, disableTraceFiles, specification.toPath(), report, log);
+            int status;
+            try {
+                status =
+                        runVerifier(tool, launcher, disableTraceFiles, specification.toPath(), report, log, exportRoot);
+            } catch (GradleException | IllegalArgumentException failure) {
+                if (Thread.currentThread().isInterrupted() || interrupted(failure)) throw failure;
+                Files.writeString(
+                        log,
+                        failure.toString() + System.lineSeparator(),
+                        StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.APPEND);
+                status = 1;
+            }
             if (status == 0) {
                 getLogger().info("{} passed. See {}", relative, log);
             } else {
@@ -328,7 +382,13 @@ public abstract class VerificationTask extends DefaultTask {
     }
 
     private int runVerifier(
-            Tool tool, List<String> launcher, boolean disableTraceFiles, Path specification, Path report, Path log)
+            Tool tool,
+            List<String> launcher,
+            boolean disableTraceFiles,
+            Path specification,
+            Path report,
+            Path log,
+            Path exportRoot)
             throws IOException {
         if (tool == Tool.TLC) {
             File moduleFile = tlcModuleFor(specification.toFile());
@@ -368,11 +428,7 @@ public abstract class VerificationTask extends DefaultTask {
             if (!failed && finite) {
                 var relative = getSourceDirectory().get().getAsFile().toPath().relativize(specification);
                 var output = getExportStates().get()
-                        ? getExportDirectory()
-                                .get()
-                                .getAsFile()
-                                .toPath()
-                                .resolve(relative.resolveSibling(name + ".states.tsv"))
+                        ? exportRoot.resolve(relative.resolveSibling(name + ".states.tsv"))
                         : report.resolve(name + ".states.tsv");
                 try {
                     var count = AlliumVerifier.verify(
@@ -410,8 +466,7 @@ public abstract class VerificationTask extends DefaultTask {
                                     scenario.module().getFileName().toString().replace(".tla", ".cfg")))) {
                 var relativeModule =
                         getSourceDirectory().get().getAsFile().toPath().relativize(scenario.module());
-                var dump = TlcStates.dumpPrefix(
-                        getExportDirectory().get().getAsFile().toPath(), relativeModule);
+                var dump = TlcStates.dumpPrefix(exportRoot, relativeModule);
                 Files.createDirectories(dump.getParent());
                 command.addAll(List.of("-dump", dump.toString()));
             }
@@ -426,7 +481,7 @@ public abstract class VerificationTask extends DefaultTask {
             var command = new ArrayList<>(launcher);
             var source = getSourceDirectory().get().getAsFile().toPath();
             var relative = source.relativize(specification).getParent();
-            var destination = getExportDirectory().get().getAsFile().toPath();
+            var destination = exportRoot;
             if (relative != null) destination = destination.resolve(relative);
             command.addAll(List.of(
                     source.toString(),
@@ -441,6 +496,16 @@ public abstract class VerificationTask extends DefaultTask {
         command.addAll(verificationArguments(tool, specification, report, disableTraceFiles));
 
         return execute(command, specification.getParent(), log);
+    }
+
+    private static boolean interrupted(Throwable failure) {
+        for (var cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
+                Thread.currentThread().interrupt();
+                return true;
+            }
+        }
+        return false;
     }
 
     private int execute(List<String> command, Path workingDirectory, Path log) throws IOException {

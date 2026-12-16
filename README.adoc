@@ -34,6 +34,34 @@ The integration suite loads the current plugin in a Gradle TestKit build to chec
 TLC checks the expected counterexample scenarios, and the Java conformance tests replay the exported states from the primary models.
 Run `./gradlew :plugin:integrationTest` or `./gradlew check` for these checks.
 
+The checks exercise the verification pipeline itself:
+
+* Export tests assert complete Boolean/enum input products, unique rows, column names, and independently calculated outcomes.
+* Allium truth tables and simultaneous-effect tests check the restricted evaluator, and equivalent Alloy and Allium models must agree with an independent Java oracle.
+* Lifecycle tests cover successful and failed builds, renamed and deleted models, disabled exports, imported-module edits, and configuration-cache reuse.
+* Process tests cover startup failures, malformed evidence, report I/O failures, and cancellation of a real child process.
+* Recovery tests cover damaged launchers and checksum receipts, missing executable permissions, interrupted extraction, and conflicting publication winners.
+* Isolated mutation builds deliberately accept every TLC result, forget batch failures, and omit Alloy export combinations; the corresponding tests must fail after each mutant compiles.
+
+Built-in verifiers publish exports only after the whole verification task succeeds.
+Failed attempts discard staged exports and remove previous exports; disabling exports removes previous generated cases too.
+Custom launchers retain ownership of their export directories.
+When an export directory is configured for built-in verification, report and export directories must be separate and neither may contain the other.
+This validation also applies when exports are disabled because verification removes previous generated exports.
+Overlapping paths are rejected before verification or cleanup begins.
+Report roots must not be symbolic links, including for custom launchers and when no export directory is configured.
+Built-in verification also rejects symbolic links used directly as export roots.
+Symbolic links in parent paths are supported when cleanup cannot remove them.
+Specification failures and process startup failures are counted while later specifications continue.
+Report setup failures, log I/O failures, and interruption stop the batch.
+Built-in Allium finite checks count report-writing failures as specification failures and continue with later specifications.
+
+Allium cache entries include a checksum receipt for the extracted launcher.
+A damaged entry or an older entry without a receipt requires checksum verification again, using an online repository or a file mirror.
+Valid launcher bytes with missing executable permissions can be repaired without network access.
+The receipt detects accidental cache damage; it is not an independent trust anchor against an actor who can replace both files.
+Formal checks remain bounded by the model domains, and the Alloy/Allium comparison checks finite snapshots rather than general temporal equivalence.
+
 === Publishing
 
 Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A successful build on `main` deploys

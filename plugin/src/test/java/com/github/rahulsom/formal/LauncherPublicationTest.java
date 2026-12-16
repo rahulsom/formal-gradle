@@ -1,11 +1,8 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
@@ -25,8 +22,8 @@ class LauncherPublicationTest {
 
     static Stream<Arguments> failures() {
         return Stream.of("accessDenied", "alreadyExists", "other")
-                .flatMap(failure ->
-                        Stream.of("file", "missing", "directory").map(target -> Arguments.of(failure, target)));
+                .flatMap(failure -> Stream.of("file", "different", "empty", "missing", "directory")
+                        .map(target -> Arguments.of(failure, target)));
     }
 
     @ParameterizedTest(name = "{0} with {1} at destination")
@@ -34,6 +31,8 @@ class LauncherPublicationTest {
     void reusesOnlyCompletedWinnersAndAlwaysCleansStaging(String error, String target) throws Exception {
         var launcher = directory.resolve("allium.exe");
         if (target.equals("file")) Files.writeString(launcher, "verified launcher");
+        if (target.equals("different")) Files.writeString(launcher, "corrupted winner");
+        if (target.equals("empty")) Files.writeString(launcher, "");
         if (target.equals("directory")) Files.createDirectory(launcher);
         var failure = switch (error) {
             case "accessDenied" -> new AccessDeniedException(launcher.toString());
@@ -42,23 +41,25 @@ class LauncherPublicationTest {
         };
         AlliumDistribution.LauncherWriter writer = staged -> Files.writeString(staged, "verified launcher");
         AlliumDistribution.LauncherMover mover = (staged, destination) -> {
-            assertEquals(launcher, destination);
-            assertEquals("verified launcher", Files.readString(staged));
-            assertFalse(staged.equals(destination));
+            assertThat(destination).isEqualTo(launcher);
+            assertThat(Files.readString(staged)).isEqualTo("verified launcher");
+            assertThat(staged).isNotEqualTo(destination);
             throw failure;
         };
         if (target.equals("file") && !error.equals("other")) {
-            assertDoesNotThrow(() -> AlliumDistribution.stageAndPublish(launcher, writer, mover));
+            assertThatCode(() -> AlliumDistribution.stageAndPublish(launcher, writer, mover))
+                    .doesNotThrowAnyException();
         } else {
-            assertSame(
-                    failure,
-                    assertThrows(IOException.class, () -> AlliumDistribution.stageAndPublish(launcher, writer, mover)));
+            assertThat(catchThrowable(() -> AlliumDistribution.stageAndPublish(launcher, writer, mover)))
+                    .isSameAs(failure);
         }
-        if (target.equals("file")) assertEquals("verified launcher", Files.readString(launcher));
-        if (target.equals("directory")) assertTrue(Files.isDirectory(launcher));
-        if (target.equals("missing")) assertFalse(Files.exists(launcher));
+        if (target.equals("file")) assertThat(Files.readString(launcher)).isEqualTo("verified launcher");
+        if (target.equals("different")) assertThat(Files.readString(launcher)).isEqualTo("corrupted winner");
+        if (target.equals("empty")) assertThat(Files.readString(launcher)).isEqualTo("");
+        if (target.equals("directory")) assertThat(launcher).isDirectory();
+        if (target.equals("missing")) assertThat(launcher).doesNotExist();
         try (var files = Files.list(directory)) {
-            assertEquals(target.equals("missing") ? List.of() : List.of(launcher), files.toList());
+            assertThat(files.toList()).isEqualTo(target.equals("missing") ? List.of() : List.of(launcher));
         }
     }
 }

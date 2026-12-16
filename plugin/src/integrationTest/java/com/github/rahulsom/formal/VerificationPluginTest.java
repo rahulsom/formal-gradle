@@ -1,14 +1,12 @@
 package com.github.rahulsom.formal;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.gradle.testkit.runner.TaskOutcome.FAILED;
 import static org.gradle.testkit.runner.TaskOutcome.NO_SOURCE;
 import static org.gradle.testkit.runner.TaskOutcome.SUCCESS;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
+import io.github.rahulsom.formal.support.StateTable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -20,6 +18,7 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import org.gradle.testkit.runner.BuildResult;
@@ -117,9 +116,9 @@ class VerificationPluginTest {
                 "build/fixture-support-repository/io/github/rahulsom/formal-verification-support/" + pluginVersion);
         try (var files = Files.walk(includedBuild)) {
             var poms = files.filter(path -> path.toString().endsWith(".pom")).toList();
-            assertTrue(
-                    poms.stream().anyMatch(path -> path.getParent().equals(stagedModule)),
-                    () -> "Missing publication under " + stagedModule + "; staged POMs: " + poms);
+            assertThat(poms)
+                    .as(() -> "Missing publication under " + stagedModule + "; staged POMs: " + poms)
+                    .anySatisfy(path -> assertThat(path.getParent()).isEqualTo(stagedModule));
         }
 
         @Language("kotlin")
@@ -174,17 +173,192 @@ class VerificationPluginTest {
                         "formal-verification-support")
                 .build();
         assertOutcome(overridden, ":verifyStates", SUCCESS);
-        assertTrue(
-                overridden
-                        .getOutput()
-                        .replace("\r\n", "\n")
-                        .contains("io.github.rahulsom:formal-verification-support:0.0.1\n"),
-                overridden::getOutput);
+        assertThat(overridden.getOutput().replace("\r\n", "\n"))
+                .as(overridden::getOutput)
+                .contains("io.github.rahulsom:formal-verification-support:0.0.1\n");
         var pom = Files.readString(supportBuild.resolve("build/publications/nebula/pom-default.xml"));
-        assertTrue(pom.contains("<groupId>io.github.rahulsom</groupId>"), pom);
-        assertTrue(pom.contains("<artifactId>formal-verification-support</artifactId>"), pom);
-        assertFalse(pom.contains("<artifactId>gradle-api</artifactId>"), pom);
-        assertFalse(pom.contains("<artifactId>junit"), pom);
+        assertThat(pom).as(pom).contains("<groupId>io.github.rahulsom</groupId>");
+        assertThat(pom).as(pom).contains("<artifactId>formal-verification-support</artifactId>");
+        assertThat(pom).as(pom).doesNotContain("<artifactId>gradle-api</artifactId>");
+        assertThat(pom).as(pom).doesNotContain("<artifactId>junit");
+    }
+
+    @Test
+    void independentAlloyAndAlliumEnginesAgreeOnEveryFiniteDecision() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins {
+                    id("io.github.rahulsom.formal.allium")
+                    id("io.github.rahulsom.formal.alloy")
+                }
+                allium { repository(); exportStates.set(true) }
+                alloy { repository(); exportStates.set(true) }
+                """);
+        fixture("Semantics.allium", "src/main/allium/Semantics.allium");
+        fixture("Semantics.als", "src/main/alloy/Semantics.als");
+        Files.writeString(project.resolve("src/main/allium/Semantics.export"), """
+                input x x
+                input y y
+                input mode mode
+                initial result false
+                output allowed result
+                coverage result
+                """);
+        Files.writeString(project.resolve("src/main/alloy/Semantics.export"), """
+                input x Flag
+                input y Flag
+                input mode Mode
+                output allowed allowed
+                map x On=TRUE Off=FALSE
+                map y On=TRUE Off=FALSE
+                map mode Red=red Blue=blue Green=green
+                """);
+        runner("check", "--configuration-cache").build();
+        var columns = List.of("x", "y", "mode", "allowed");
+        var allium = StateTable.read(project.resolve("build/formal/allium/Semantics.states.tsv"), columns);
+        var alloy = StateTable.read(project.resolve("build/formal/alloy/Semantics.states.tsv"), columns);
+        assertThat(allium).hasSize(12);
+        assertThat(alloy).hasSize(12);
+        assertThat(new HashSet<>(allium)).hasSize(12);
+        assertThat(new HashSet<>(alloy)).isEqualTo(new HashSet<>(allium));
+        for (var row : allium) {
+            var x = row.get("x").equals("TRUE");
+            var y = row.get("y").equals("TRUE");
+            var expected = switch (row.get("mode")) {
+                case "red" -> x && y;
+                case "blue" -> x || y;
+                case "green" -> !x || y;
+                default -> throw new AssertionError(row);
+            };
+            assertThat(row.get("allowed")).as(row::toString).isEqualTo(expected ? "TRUE" : "FALSE");
+        }
+    }
+
+    @Test
+    void configurationCacheObservesChangesToImportedModules() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins { id("io.github.rahulsom.formal.tlaplus") }
+                tlaplus { repository(); exportStates.set(true) }
+                """);
+        var source = Files.createDirectories(project.resolve("src/main/tlaplus"));
+        var helper = source.resolve("Bounds.tla");
+        Files.writeString(helper, "---- MODULE Bounds ----\nMaximum == 1\n====\n");
+        Files.writeString(source.resolve("Counter.tla"), """
+                ---- MODULE Counter ----
+                EXTENDS Naturals, Bounds
+                VARIABLE count
+                Init == count = 0
+                Next == count' = 1
+                Safe == count <= Maximum
+                ====
+                """);
+        Files.writeString(source.resolve("Counter.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\n");
+        assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
+        Files.writeString(helper, "---- MODULE Bounds ----\nMaximum == 0\n====\n");
+        var changed = runner("tlc", "--configuration-cache").buildAndFail();
+        assertOutputContains(changed, "Reusing configuration cache.");
+        assertOutcome(changed, ":tlc", FAILED);
+        assertReportContains("tlaplus/Counter.cfg", "Invariant Safe is violated");
+        assertThat(hasFiles(project.resolve("build/formal/tlaplus"))).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"tlaplus,tlc", "alloy,alloyCheck", "allium,alliumCheck"})
+    void publishesExportsOnlyForSuccessfulCurrentModels(String language, String task) throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins { id("io.github.rahulsom.formal.%s") }
+                %s { repository(); exportStates.set(true) }
+                """.formatted(language, language));
+        writeLifecycleModel(language, true);
+        assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, SUCCESS);
+        var exports = project.resolve("build/formal/" + language);
+        assertThat(hasFiles(exports)).isTrue();
+        writeLifecycleModel(language, false);
+        assertOutcome(runner(task, "--configuration-cache").buildAndFail(), ":" + task, FAILED);
+        assertThat(hasFiles(exports))
+                .as("Failed verification must discard all exported evidence")
+                .isFalse();
+        writeLifecycleModel(language, true);
+        assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, SUCCESS);
+        assertThat(hasFiles(exports)).isTrue();
+        var source = project.resolve("src/main/" + language);
+        try (var files = Files.list(source)) {
+            for (var file : files.filter(Files::isRegularFile).toList()) {
+                var old = language.equals("tlaplus") ? "Counter" : "Stock";
+                var renamed = file.resolveSibling(file.getFileName().toString().replace(old, "Renamed"));
+                Files.writeString(renamed, Files.readString(file).replace(old, "Renamed"));
+                Files.delete(file);
+            }
+        }
+        assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, SUCCESS);
+        try (var files = Files.walk(exports)) {
+            var published = files.filter(Files::isRegularFile).toList();
+            assertThat(published).hasSize(1);
+            assertThat(published.get(0).getFileName().toString()).startsWith("Renamed.");
+        }
+        try (var files = Files.walk(source)) {
+            for (var file : files.filter(Files::isRegularFile).toList()) Files.delete(file);
+        }
+        var deleted = runner(task, "--configuration-cache").build();
+        assertThat(List.of(SUCCESS, NO_SOURCE))
+                .as(deleted::getOutput)
+                .contains(deleted.task(":" + task).getOutcome());
+        assertThat(hasFiles(exports))
+                .as("Deleting the last specification must remove its exports")
+                .isFalse();
+        assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, NO_SOURCE);
+        writeLifecycleModel(language, true);
+        assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, SUCCESS);
+        Files.writeString(
+                project.resolve("build.gradle.kts"),
+                "\n" + language + " { exportStates.set(false) }\n",
+                StandardOpenOption.APPEND);
+        assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, SUCCESS);
+        assertThat(hasFiles(exports)).isFalse();
+        Files.writeString(
+                project.resolve("build.gradle.kts"),
+                "\n" + language + " { exportStates.set(true) }\n",
+                StandardOpenOption.APPEND);
+        assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, SUCCESS);
+        assertThat(hasFiles(exports)).isTrue();
+    }
+
+    private void writeLifecycleModel(String language, boolean passing) throws IOException {
+        var source = Files.createDirectories(project.resolve("src/main/" + language));
+        switch (language) {
+            case "tlaplus" -> {
+                fixture("Counter.tla", "src/main/tlaplus/Counter.tla");
+                fixture(passing ? "Passing.cfg" : "Failing.cfg", "src/main/tlaplus/Counter.cfg");
+            }
+            case "alloy" -> {
+                Files.writeString(source.resolve("Stock.als"), """
+                        one sig Item {}
+                        pred Export { some Item }
+                        assert Empty { no Item }
+                        run Export for 1 expect 1
+                        check Empty for 1 expect %s
+                        """.formatted(passing ? "1" : "0"));
+                Files.writeString(source.resolve("Stock.export"), "constant value verified\n");
+            }
+            case "allium" -> {
+                fixture("Snapshot.allium", "src/main/allium/Stock.allium");
+                Files.writeString(
+                        source.resolve("Stock.export"),
+                        "initial phase inputs\ninitial passed false\ninput veto veto\noutput passed passed\ncoverage passed\n");
+                if (!passing)
+                    Files.writeString(
+                            source.resolve("Stock.export"),
+                            "\nwitness Impossible veto=true,passed=true\n",
+                            StandardOpenOption.APPEND);
+            }
+            default -> throw new IllegalArgumentException(language);
+        }
+    }
+
+    private static boolean hasFiles(Path directory) throws IOException {
+        if (!Files.exists(directory)) return false;
+        try (var files = Files.walk(directory)) {
+            return files.anyMatch(Files::isRegularFile);
+        }
     }
 
     @Test
@@ -192,8 +366,8 @@ class VerificationPluginTest {
         BuildResult result = runner("check", "--offline").build();
 
         assertVerifiersRegistered(result);
-        assertFalse(Files.exists(project.resolve("build/reports")));
-        assertFalse(Files.exists(project.resolve("build/tools")));
+        assertThat(project.resolve("build/reports")).doesNotExist();
+        assertThat(project.resolve("build/tools")).doesNotExist();
     }
 
     @Test
@@ -205,19 +379,19 @@ class VerificationPluginTest {
 
         writePassingSpecifications();
 
-        assertFalse(Files.exists(project.resolve("build/tools")));
+        assertThat(project.resolve("build/tools")).doesNotExist();
         BuildResult online = runner("check", "--configuration-cache").build();
         assertVerificationSucceeded(online);
         assertOutputContains(online, "Verifying Allium 3.10.0 checksum from");
-        assertFalse(Files.exists(project.resolve("build/tools/tlaplus")));
-        assertFalse(Files.exists(project.resolve("build/tools/alloy")));
-        assertTrue(Files.isExecutable(alliumLauncher()));
-        assertTrue(Files.isRegularFile(report("alloy/orders/Orders.als/results/receipt.json")));
+        assertThat(project.resolve("build/tools/tlaplus")).doesNotExist();
+        assertThat(project.resolve("build/tools/alloy")).doesNotExist();
+        assertThat(alliumLauncher()).isExecutable();
+        assertThat(report("alloy/orders/Orders.als/results/receipt.json")).isRegularFile();
 
         BuildResult cached = runner("check", "--configuration-cache").build();
         assertVerificationSucceeded(cached);
         assertOutputContains(cached, "Reusing configuration cache.");
-        assertFalse(cached.getOutput().contains("Verifying Allium "), cached::getOutput);
+        assertThat(cached.getOutput()).as(cached::getOutput).doesNotContain("Verifying Allium ");
 
         // Use the same provisioned tools for rejected inputs and keep checking after each failure.
         fixture("UnusedEntity.allium", "src/main/allium/orders/Orders.allium");
@@ -227,7 +401,7 @@ class VerificationPluginTest {
         BuildResult offline = runner("check", "--offline", "--continue", "--configuration-cache")
                 .buildAndFail();
 
-        assertFalse(offline.getOutput().contains("Verifying Allium "), offline::getOutput);
+        assertThat(offline.getOutput()).as(offline::getOutput).doesNotContain("Verifying Allium ");
         assertOutcome(offline, ":alliumCheck", FAILED);
         assertOutcome(offline, ":tlc", FAILED);
         assertOutcome(offline, ":alloyCheck", FAILED);
@@ -238,9 +412,8 @@ class VerificationPluginTest {
         assertReportContains("alloy/orders/Orders.als", "satisfied against expectation");
 
         try (var files = Files.list(project.resolve("src/main/tlaplus/models"))) {
-            assertEquals(
-                    List.of("Counter.cfg", "Counter.tla"),
-                    files.map(path -> path.getFileName().toString()).sorted().toList());
+            assertThat(files.map(path -> path.getFileName().toString()).sorted().toList())
+                    .isEqualTo(List.of("Counter.cfg", "Counter.tla"));
         }
     }
 
@@ -254,17 +427,16 @@ class VerificationPluginTest {
 
         assertVerificationSucceeded(result);
         assertOutputContains(result, "Verifying Allium 3.9.0 checksum from");
-        assertTrue(Files.isDirectory(project.resolve("build/tools/allium/3.9.0")));
-        assertFalse(Files.exists(project.resolve("build/tools/allium/3.10.0")));
+        assertThat(project.resolve("build/tools/allium/3.9.0")).isDirectory();
+        assertThat(project.resolve("build/tools/allium/3.10.0")).doesNotExist();
 
         fixture("Failing.cfg", "src/main/tlaplus/models/Counter.cfg");
         BuildResult failedTlc = runner("tlc", "--offline").buildAndFail();
         assertOutcome(failedTlc, ":tlc", FAILED);
         assertReportContains("tlaplus/models/Counter.cfg", "Invariant AlwaysZero is violated");
         try (var files = Files.list(project.resolve("src/main/tlaplus/models"))) {
-            assertEquals(
-                    List.of("Counter.cfg", "Counter.tla"),
-                    files.map(path -> path.getFileName().toString()).sorted().toList());
+            assertThat(files.map(path -> path.getFileName().toString()).sorted().toList())
+                    .isEqualTo(List.of("Counter.cfg", "Counter.tla"));
         }
     }
 
@@ -354,8 +526,8 @@ class VerificationPluginTest {
                 distribution
                         .downloadUri(mirror.toUri().toString(), AlliumDistribution.VERSION)
                         .toString());
-        assertFalse(Files.exists(project.resolve("build/tools/tlaplus")));
-        assertFalse(Files.exists(project.resolve("build/tools/alloy")));
+        assertThat(project.resolve("build/tools/tlaplus")).doesNotExist();
+        assertThat(project.resolve("build/tools/alloy")).doesNotExist();
 
         Files.delete(alliumLauncher());
         assertUsesProxyChecksumHeader(archive, hex);
@@ -384,13 +556,13 @@ class VerificationPluginTest {
         appendExample("tlaplus-local.gradle.kts", "build.gradle.kts");
         appendExample("alloy-local.gradle.kts", "build.gradle.kts");
         fixture("Failing.als", "src/main/alloy/lib/Helper.als");
-        assertTrue(Files.isRegularFile(project.resolve("tools/tla2tools.jar")));
+        assertThat(project.resolve("tools/tla2tools.jar")).isRegularFile();
 
         BuildResult local = runner("tlc", "alloyCheck", "--offline").build();
         assertOutcome(local, ":tlc", SUCCESS);
         assertOutcome(local, ":alloyCheck", SUCCESS);
         assertReportContains("tlaplus/models/Counter.cfg", "No error has been found");
-        assertFalse(Files.exists(report("alloy/lib/Helper.als")));
+        assertThat(report("alloy/lib/Helper.als")).doesNotExist();
     }
 
     @Test
@@ -404,7 +576,7 @@ class VerificationPluginTest {
                 .buildAndFail();
 
         assertOutputContains(result, "org.juxt:allium", "offline mode");
-        assertFalse(Files.exists(project.resolve("build/tools")));
+        assertThat(project.resolve("build/tools")).doesNotExist();
     }
 
     @Test
@@ -430,9 +602,8 @@ class VerificationPluginTest {
 
         assertReportContains("allium/core/Current.allium", "\"command\": \"analyse\"", "\"diagnostics\": []");
         try (var reports = Files.walk(report("allium"))) {
-            assertEquals(
-                    List.of(report("allium/core/Current.allium/verification.log")),
-                    reports.filter(Files::isRegularFile).toList());
+            assertThat(reports.filter(Files::isRegularFile).toList())
+                    .isEqualTo(List.of(report("allium/core/Current.allium/verification.log")));
         }
     }
 
@@ -443,10 +614,9 @@ class VerificationPluginTest {
         BuildResult result = runner("tlc", "--offline").buildAndFail();
 
         assertOutcome(result, ":tlc", FAILED);
-        assertEquals(
-                "Missing TLA+ module Orphan.tla" + System.lineSeparator(),
-                Files.readString(report("tlaplus/Orphan.cfg/verification.log")));
-        assertFalse(Files.exists(project.resolve("build/tools")));
+        assertThat(Files.readString(report("tlaplus/Orphan.cfg/verification.log")))
+                .isEqualTo("Missing TLA+ module Orphan.tla" + System.lineSeparator());
+        assertThat(project.resolve("build/tools")).doesNotExist();
     }
 
     @Test
@@ -477,7 +647,8 @@ class VerificationPluginTest {
             }
             """, StandardOpenOption.APPEND);
         assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
-        assertTrue(Files.isRegularFile(project.resolve("build/formal/tlaplus/warehouse.tla/Stock.states.dump")));
+        assertThat(project.resolve("build/formal/tlaplus/warehouse.tla/Stock.states.dump"))
+                .isRegularFile();
         assertReportContains("tlaplus/warehouse.tla/Stock/Unlocked.counterexample.cfg", "Invariant Empty is violated");
         assertReportContains(
                 "tlaplus/warehouse.tla/Stock/Initial.counterexample.cfg",
@@ -519,8 +690,8 @@ class VerificationPluginTest {
             """, StandardOpenOption.APPEND);
         assertOutcome(runner("alloyCheck", "--configuration-cache").build(), ":alloyCheck", SUCCESS);
         var table = Files.readString(project.resolve("build/formal/alloy/warehouse/Stock.states.tsv"));
-        assertTrue(table.contains("ready\tTRUE\t[\"shelf.csv\"]"), table);
-        assertTrue(table.contains("empty\tFALSE\t[\"empty.csv\"]"), table);
+        assertThat(table).as(table).contains("ready\tTRUE\t[\"shelf.csv\"]");
+        assertThat(table).as(table).contains("empty\tFALSE\t[\"empty.csv\"]");
         var cached = runner("alloyCheck", "--configuration-cache").build();
         assertOutputContains(cached, "Reusing configuration cache.");
         Files.writeString(model, "sig Item {} run { some Item } for 1 expect 0");
@@ -537,10 +708,11 @@ class VerificationPluginTest {
                 StandardOpenOption.APPEND);
         assertOutcome(runner("alliumCheck", "--configuration-cache").build(), ":alliumCheck", SUCCESS);
         for (var command : List.of("analyse", "plan", "parse")) {
-            assertTrue(Files.isRegularFile(report("allium/warehouse/Stock.allium/" + command + ".json")));
+            assertThat(report("allium/warehouse/Stock.allium/" + command + ".json"))
+                    .isRegularFile();
         }
-        assertTrue(Files.readString(report("allium/warehouse/Stock.allium/parse.json"))
-                .contains("\"module\""));
+        assertThat(Files.readString(report("allium/warehouse/Stock.allium/parse.json")))
+                .contains("\"module\"");
         var cached = runner("alliumCheck", "--configuration-cache").build();
         assertOutcome(cached, ":alliumCheck", SUCCESS);
         assertOutputContains(cached, "Reusing configuration cache.");
@@ -567,11 +739,11 @@ class VerificationPluginTest {
         var result = runner("alliumCheck", "--configuration-cache").build();
         assertOutcome(result, ":alliumCheck", SUCCESS);
         var exported = project.resolve("build/formal/allium/warehouse/Stock.states.tsv");
-        assertEquals(List.of("blocked\taccepted", "FALSE\tTRUE", "TRUE\tFALSE"), Files.readAllLines(exported));
-        assertTrue(Files.readString(
-                        report("allium/warehouse/Stock.allium/Stock-without-require_veto.allium.counterexample.tsv"))
-                .contains("TRUE\tTRUE"));
-        assertTrue(Files.exists(report("allium/warehouse/Stock.allium/parse.json")));
+        assertThat(Files.readAllLines(exported)).isEqualTo(List.of("blocked\taccepted", "FALSE\tTRUE", "TRUE\tFALSE"));
+        assertThat(Files.readString(
+                        report("allium/warehouse/Stock.allium/Stock-without-require_veto.allium.counterexample.tsv")))
+                .contains("TRUE\tTRUE");
+        assertThat(report("allium/warehouse/Stock.allium/parse.json")).exists();
         var cached = runner("alliumCheck", "--configuration-cache", "--offline").build();
         assertOutcome(cached, ":alliumCheck", SUCCESS);
         // Offline mode changes the task graph cache key, so reuse that entry on the following run.
@@ -607,11 +779,11 @@ class VerificationPluginTest {
         var first = runner("generateTlcBindings", "--offline", "--configuration-cache")
                 .build();
         assertOutcome(first, ":generateTlcBindings", SUCCESS);
-        assertEquals(null, first.task(":tlc"));
+        assertThat(first.task(":tlc")).isNull();
         var javaSource = Files.readString(source);
-        assertTrue(javaSource.contains("int count, List<Action> actions"));
-        assertTrue(javaSource.contains("\"inventory/Stock.tla\""));
-        assertTrue(javaSource.contains("case \"add\" -> ADD;"));
+        assertThat(javaSource.contains("int count, List<Action> actions")).isTrue();
+        assertThat(javaSource.contains("\"inventory/Stock.tla\"")).isTrue();
+        assertThat(javaSource.contains("case \"add\" -> ADD;")).isTrue();
 
         var second = runner("generateTlcBindings", "--offline", "--configuration-cache")
                 .build();
@@ -624,7 +796,7 @@ class VerificationPluginTest {
                         .build(),
                 ":generateTlcBindings",
                 SUCCESS);
-        assertFalse(Files.exists(source));
+        assertThat(Files.exists(source)).isFalse();
     }
 
     @ParameterizedTest
@@ -688,6 +860,7 @@ class VerificationPluginTest {
             dependencies {
                 testImplementation(files(uri("%s"), uri("%s")))
                 testImplementation("junit:junit:4.13.2")
+                testImplementation("org.assertj:assertj-core:3.27.7")
             }
             %s {
                 exportStates.set(true)
@@ -697,20 +870,20 @@ class VerificationPluginTest {
         var tests = Files.createDirectories(project.resolve("src/test/java"));
         Files.writeString(tests.resolve("StockTest.java"), """
             import org.junit.Test;
-            import static org.junit.Assert.*;
+            import static org.assertj.core.api.Assertions.assertThat;
             import sample.StockState;
 
             public class StockTest {
                 @Test public void replaysTypedRows() {
                     try (var states = StockState.stream()) {
                         var rows = states.toList();
-                        assertEquals(2, rows.size());
+                        assertThat(rows).hasSize(2);
                         var first = rows.stream().filter(StockState::accepted).findFirst().orElseThrow();
-                        assertEquals(StockState.Label.FIRST, first.label());
-                        assertTrue(first.contents().contains("build.gradle"));
+                        assertThat(first.label()).isEqualTo(StockState.Label.FIRST);
+                        assertThat(first.contents().contains("build.gradle")).isTrue();
                         var second = rows.stream().filter(row -> !row.accepted()).findFirst().orElseThrow();
-                        assertEquals(StockState.Label.SECOND, second.label());
-                        assertEquals(java.util.List.of("src/App.java"), second.contents());
+                        assertThat(second.label()).isEqualTo(StockState.Label.SECOND);
+                        assertThat(second.contents()).isEqualTo(java.util.List.of("src/App.java"));
                     }
                 }
             }
@@ -721,13 +894,15 @@ class VerificationPluginTest {
         var compile = runner("compileTestJava", "--configuration-cache").build();
         assertOutcome(compile, task, SUCCESS);
         assertOutcome(compile, ":compileTestJava", SUCCESS);
-        assertEquals(null, compile.task(verifier));
+        assertThat(compile.task(verifier)).isNull();
 
         var tested = runner("test", "--configuration-cache").build();
         assertOutcome(tested, verifier, SUCCESS);
         assertOutcome(tested, ":test", SUCCESS);
-        assertTrue(Files.isRegularFile(project.resolve("build/test-results/test/TEST-StockTest.xml")));
-        assertTrue(Files.isRegularFile(project.resolve("build/custom-exports/inventory/Stock.states.tsv")));
+        assertThat(Files.isRegularFile(project.resolve("build/test-results/test/TEST-StockTest.xml")))
+                .isTrue();
+        assertThat(Files.isRegularFile(project.resolve("build/custom-exports/inventory/Stock.states.tsv")))
+                .isTrue();
         assertOutputContains(runner("test", "--configuration-cache").build(), "Reusing configuration cache.");
 
         Files.writeString(plan, Files.readString(plan).replace("output accepted ", "output renamed "));
@@ -735,7 +910,7 @@ class VerificationPluginTest {
                 runner("compileTestJava", "--offline", "--configuration-cache").buildAndFail();
         assertOutcome(invalid, task, FAILED);
         assertOutputContains(invalid, "Column 'accepted' is not exported by Stock.export");
-        assertEquals(null, invalid.task(verifier));
+        assertThat(invalid.task(verifier)).isNull();
 
         Files.delete(plan);
         var missing = runner(task, "--offline").buildAndFail();
@@ -743,8 +918,9 @@ class VerificationPluginTest {
 
         Files.writeString(buildFile, "\n" + language + " { generateBindings.set(false) }\n", StandardOpenOption.APPEND);
         assertOutcome(runner(task, "--offline").build(), task, SUCCESS);
-        assertFalse(Files.exists(
-                project.resolve("build/generated/sources/" + language + "/test/java/sample/StockState.java")));
+        assertThat(Files.exists(
+                        project.resolve("build/generated/sources/" + language + "/test/java/sample/StockState.java")))
+                .isFalse();
     }
 
     @ParameterizedTest
@@ -821,10 +997,10 @@ class VerificationPluginTest {
                 runner("compileTestJava", "--offline", "--configuration-cache").build();
         assertOutcome(compile, task, SUCCESS);
         assertOutcome(compile, ":compileTestJava", SUCCESS);
-        assertEquals(null, compile.task(":" + verifier));
+        assertThat(compile.task(":" + verifier)).isNull();
         if (language.equals("tlaplus")) {
             var generated = project.resolve("build/generated/sources/tlc/test/java/sample/StockState.java");
-            assertFalse(Files.readString(generated).contains("bookkeeping"));
+            assertThat(Files.readString(generated).contains("bookkeeping")).isFalse();
         }
         var cached =
                 runner("compileTestJava", "--offline", "--configuration-cache").build();
@@ -844,7 +1020,7 @@ class VerificationPluginTest {
         assertOutcome(invalid, task, FAILED);
         assertOutputContains(
                 invalid, "Cannot infer type for '" + (language.equals("alloy") ? "ready" : "labels") + "'");
-        assertEquals(null, invalid.task(":" + verifier));
+        assertThat(invalid.task(":" + verifier)).isNull();
 
         Files.writeString(models.resolve("Stock.bindings"), """
             ready%s
@@ -854,10 +1030,10 @@ class VerificationPluginTest {
         var overridden =
                 runner("compileTestJava", "--offline", "--configuration-cache").build();
         assertOutcome(overridden, task, SUCCESS);
-        assertEquals(null, overridden.task(":" + verifier));
+        assertThat(overridden.task(":" + verifier)).isNull();
         if (language.equals("tlaplus")) {
             var generated = project.resolve("build/generated/sources/tlc/test/java/sample/StockState.java");
-            assertFalse(Files.readString(generated).contains("int count"));
+            assertThat(Files.readString(generated).contains("int count")).isFalse();
         }
     }
 
@@ -877,7 +1053,7 @@ class VerificationPluginTest {
         for (var attempt = 0; attempt < 2; attempt++) {
             assertOutcome(
                     runner("alliumCheck", "--offline", "--configuration-cache").build(), ":alliumCheck", SUCCESS);
-            assertEquals("caller-owned", Files.readString(owned));
+            assertThat(Files.readString(owned)).isEqualTo("caller-owned");
         }
     }
 
@@ -897,7 +1073,7 @@ class VerificationPluginTest {
             }
             repositories { mavenCentral() }
             configurations.named("formalVerificationSupport") { dependencies.clear() }
-            dependencies { testImplementation("junit:junit:4.13.2") }
+            dependencies { testImplementation("junit:junit:4.13.2"); testImplementation("org.assertj:assertj-core:3.27.7") }
             tasks.test { systemProperty("expectExports", %s.exportStates.get()) }
             %s { commandLine.set(listOf("java", layout.projectDirectory.file("Export.java").asFile.absolutePath, exportDirectory.get().asFile.absolutePath)) }
             """.formatted(
@@ -921,23 +1097,23 @@ class VerificationPluginTest {
         var tests = Files.createDirectories(project.resolve("src/test/java"));
         Files.writeString(tests.resolve("ExportTest.java"), """
             import org.junit.Test;
-            import static org.junit.Assert.*;
+            import static org.assertj.core.api.Assertions.assertThat;
             import java.io.File;
             public class ExportTest {
                 @Test public void seesExports() {
                     String directory = System.getProperty("formal.%s.exportDirectory");
-                    assertEquals(Boolean.getBoolean("expectExports"), directory != null);
+                    assertThat(directory != null).isEqualTo(Boolean.getBoolean("expectExports"));
                     if (directory != null) {
-                        assertEquals(new File("build/formal/%s").getAbsolutePath(), directory);
-                        assertTrue(new File(directory, "nested/First.states.dump").isFile());
-                        assertTrue(new File(directory, "Other.states.tsv").isFile());
+                        assertThat(directory).isEqualTo(new File("build/formal/%s").getAbsolutePath());
+                        assertThat(new File(directory, "nested/First.states.dump").isFile()).isTrue();
+                        assertThat(new File(directory, "Other.states.tsv").isFile()).isTrue();
                     }
                 }
             }
             """.formatted(language, language));
         var disabled = runner("test", "--configuration-cache").build();
         assertOutcome(disabled, ":test", SUCCESS);
-        assertEquals(null, disabled.task(":" + verifier));
+        assertThat(disabled.task(":" + verifier)).isNull();
         var directory = Files.createDirectories(project.resolve("build/formal/" + language + "/nested"));
         var dump = Files.writeString(directory.resolve("First.states.dump"), "first");
         var table = Files.writeString(directory.getParent().resolve("Other.states.tsv"), "other");
@@ -959,6 +1135,8 @@ class VerificationPluginTest {
         assertOutcome(runner("test", "--configuration-cache").build(), ":test", SUCCESS);
         Files.writeString(directory.resolve("unrelated.log"), "log");
         assertOutcome(runner("test", "--configuration-cache").build(), ":test", TaskOutcome.UP_TO_DATE);
+        Files.delete(directory.resolve("Extra.states.dump"));
+        assertOutcome(runner("test", "--configuration-cache").build(), ":test", SUCCESS);
     }
 
     @ParameterizedTest
@@ -990,9 +1168,8 @@ class VerificationPluginTest {
             }
             """.formatted(language, language, language, coordinate, language));
         assertOutcome(runner("resolveTool", "--configuration-cache").build(), ":resolveTool", SUCCESS);
-        assertEquals(
-                "mirror distribution",
-                Files.readString(project.resolve("build/resolved/" + distribution.getFileName())));
+        assertThat(Files.readString(project.resolve("build/resolved/" + distribution.getFileName())))
+                .isEqualTo("mirror distribution");
         var cached = runner("resolveTool", "--configuration-cache").build();
         assertOutputContains(cached, "Reusing configuration cache.");
         assertOutcome(cached, ":resolveTool", TaskOutcome.UP_TO_DATE);
@@ -1114,7 +1291,7 @@ class VerificationPluginTest {
 
     private InputStream resource(String path) {
         var input = getClass().getResourceAsStream("/" + path);
-        assertNotNull(input, path);
+        assertThat(input).as(path).isNotNull();
         return input;
     }
 
@@ -1125,13 +1302,13 @@ class VerificationPluginTest {
     private void assertReportContains(String specification, String... fragments) throws IOException {
         String log = Files.readString(report(specification + "/verification.log"));
         for (String fragment : fragments) {
-            assertTrue(log.contains(fragment), () -> "Missing " + fragment + " in " + log);
+            assertThat(log).as(() -> "Missing " + fragment + " in " + log).contains(fragment);
         }
     }
 
     private static void assertOutputContains(BuildResult result, String... fragments) {
         for (String fragment : fragments) {
-            assertTrue(result.getOutput().contains(fragment), result::getOutput);
+            assertThat(result.getOutput()).as(result::getOutput).contains(fragment);
         }
     }
 
@@ -1143,7 +1320,7 @@ class VerificationPluginTest {
 
     private static void assertOutcome(BuildResult result, String taskPath, TaskOutcome expected) {
         var task = result.task(taskPath);
-        assertNotNull(task, result::getOutput);
-        assertEquals(expected, task.getOutcome(), result::getOutput);
+        assertThat(task).as(result::getOutput).isNotNull();
+        assertThat(task.getOutcome()).as(result::getOutput).isEqualTo(expected);
     }
 }

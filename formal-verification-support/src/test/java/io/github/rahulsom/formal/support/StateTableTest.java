@@ -1,6 +1,8 @@
 package io.github.rahulsom.formal.support;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.StringReader;
 import java.nio.file.Files;
@@ -21,12 +23,11 @@ class StateTableTest {
         Files.writeString(
                 table, "scenario\tfiles\tbranch\n" + "mixed\t[\"build.gradle\",\"path, with spaces.java\"]\t\n");
         var states = StateTable.read(table, List.of("scenario", "files", "branch"));
-        assertEquals(1, states.size());
-        assertEquals("", states.get(0).get("branch"));
-        assertEquals(
-                List.of("build.gradle", "path, with spaces.java"),
-                StateTable.stringList(states.get(0).get("files")));
-        assertThrows(UnsupportedOperationException.class, () -> states.get(0).put("extra", "value"));
+        assertThat(states).hasSize(1);
+        assertThat(states.get(0).get("branch")).isEqualTo("");
+        assertThat(StateTable.stringList(states.get(0).get("files")))
+                .isEqualTo(List.of("build.gradle", "path, with spaces.java"));
+        assertThatThrownBy(() -> states.get(0).put("extra", "value")).isInstanceOf(UnsupportedOperationException.class);
     }
 
     @Test
@@ -34,9 +35,9 @@ class StateTableTest {
         var table = directory.resolve("lazy.tsv");
         Files.writeString(table, "name\tpassed\nfirst\tTRUE\nmissing\n");
         try (var states = StateTable.stream(table, List.of("name"))) {
-            assertEquals("first", states.findFirst().orElseThrow().get("name"));
+            assertThat(states.findFirst().orElseThrow().get("name")).isEqualTo("first");
         }
-        assertThrows(IllegalArgumentException.class, () -> StateTable.read(table, List.of("name")));
+        assertThatThrownBy(() -> StateTable.read(table, List.of("name"))).isInstanceOf(IllegalArgumentException.class);
     }
 
     @ParameterizedTest
@@ -51,19 +52,20 @@ class StateTableTest {
                 "name\nvalue\textra\n"
             })
     void rejectsEmptyMalformedOrIncompleteTables(String input) {
-        assertThrows(IllegalArgumentException.class, () -> StateTable.read(new StringReader(input), List.of("name")));
+        assertThatThrownBy(() -> StateTable.read(new StringReader(input), List.of("name")))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"not a list", "[42]", "null", "[\"unterminated]", "[\"ok\"] true", "[null]"})
     void rejectsUnsupportedOrMalformedLists(String value) {
-        assertThrows(IllegalArgumentException.class, () -> StateTable.stringList(value));
+        assertThatThrownBy(() -> StateTable.stringList(value)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void decodesEmptyAndEscapedStringLists() {
-        assertEquals(List.of(), StateTable.stringList("[]"));
-        assertEquals(List.of("a\"b", "c\\d"), StateTable.stringList("[\"a\\\"b\", \"c\\\\d\"]"));
+        assertThat(StateTable.stringList("[]")).isEqualTo(List.of());
+        assertThat(StateTable.stringList("[\"a\\\"b\", \"c\\\\d\"]")).isEqualTo(List.of("a\"b", "c\\d"));
     }
 
     @Test
@@ -72,17 +74,18 @@ class StateTableTest {
         Files.writeString(table, "literal\tcount\tids\tactive\nTRUE\t-3\t[]\tFALSE\n");
         var columns = List.of("literal", "count", "ids", "active");
         try (var rows = StateTable.stream(table, columns, values -> {
-            assertEquals("TRUE", values.text("literal"));
-            assertEquals(-3, values.integer("count"));
-            assertEquals(List.of(), values.integers("ids"));
+            assertThat(values.text("literal")).isEqualTo("TRUE");
+            assertThat(values.integer("count")).isEqualTo(-3);
+            assertThat(values.integers("ids")).isEqualTo(List.of());
             return values.bool("active");
         })) {
-            assertEquals(List.of(false), rows.toList());
+            assertThat(rows.toList()).isEqualTo(List.of(false));
         }
         try (var rows = StateTable.stream(table, columns, values -> values.bool("count"))) {
-            var failure = assertThrows(IllegalArgumentException.class, rows::toList);
-            assertTrue(failure.getMessage().contains("typed.tsv"));
-            assertTrue(failure.getMessage().contains("count"));
+            var failure = catchThrowable(rows::toList);
+            assertThat(failure).isInstanceOf(IllegalArgumentException.class);
+            assertThat(failure.getMessage().contains("typed.tsv")).isTrue();
+            assertThat(failure.getMessage().contains("count")).isTrue();
         }
     }
 }

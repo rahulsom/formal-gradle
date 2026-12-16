@@ -25,6 +25,7 @@ testing {
             useJUnitJupiter("6.1.3")
             dependencies {
                 compileOnly("org.jetbrains:annotations:26.1.0")
+                implementation("org.assertj:assertj-core:3.27.7")
             }
         }
 
@@ -45,6 +46,7 @@ testing {
                     systemProperty("formalGradleVersion", project.version.toString())
                     inputs.dir(checkout.dir("formal-verification-support/src/main"))
                     inputs.dir(checkout.dir("src/main/tlaplus")).withPathSensitivity(PathSensitivity.RELATIVE)
+                    inputs.dir(checkout.dir("plugin/src/test")).withPathSensitivity(PathSensitivity.RELATIVE)
                     inputs.files(
                         checkout.file("settings.gradle.kts"),
                         checkout.file("build.gradle.kts"),

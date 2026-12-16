@@ -1,6 +1,6 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import com.github.rahulsom.formal.TlcOutcomeState.Expectation;
 import com.github.rahulsom.formal.TlcOutcomeState.Phase;
@@ -42,22 +42,22 @@ class TlcOutcomeConformanceTest {
     void matchesModelDecision(Expectation expectation, int exitCode, String report, boolean accepted) {
         var scenario = new TlcScenario(
                 Path.of("Scenario.cfg"), Path.of("Scenario.tla"), expectation == Expectation.ORDINARY ? "" : "Safe");
-        assertEquals(accepted, scenario.accepts(exitCode, REPORTS.get(report)));
+        assertThat(scenario.accepts(exitCode, REPORTS.get(report))).isEqualTo(accepted);
     }
 
     @Test
     void coversEveryInputCombinationAndBothSupportedViolationMessages() {
         var states = decisions();
-        assertEquals(48, states.size());
+        assertThat(states).hasSize(48);
         var inputs = states.stream()
                 .map(state -> List.of(state.expectation(), state.exitCode(), state.report()))
                 .collect(Collectors.toSet());
-        assertEquals(48, inputs.size());
-        assertEquals(
-                Set.of(Expectation.ORDINARY, Expectation.COUNTEREXAMPLE), values(states, TlcOutcomeState::expectation));
-        assertEquals(Set.of(0, 1, 12, 255), values(states, TlcOutcomeState::exitCode));
-        assertEquals(REPORTS.keySet(), values(states, TlcOutcomeState::report));
-        assertEquals(3, states.stream().filter(TlcOutcomeState::accepted).count());
+        assertThat(inputs).hasSize(48);
+        assertThat(values(states, TlcOutcomeState::expectation))
+                .isEqualTo(Set.of(Expectation.ORDINARY, Expectation.COUNTEREXAMPLE));
+        assertThat(values(states, TlcOutcomeState::exitCode)).isEqualTo(Set.of(0, 1, 12, 255));
+        assertThat(values(states, TlcOutcomeState::report)).isEqualTo(REPORTS.keySet());
+        assertThat(states.stream().filter(TlcOutcomeState::accepted).count()).isEqualTo(3);
     }
 
     private static <T> Set<T> values(List<TlcOutcomeState> states, Function<TlcOutcomeState, T> accessor) {

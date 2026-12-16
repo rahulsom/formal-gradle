@@ -1,13 +1,15 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.github.rahulsom.formal.support.StateTable;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,6 +18,70 @@ import org.junit.jupiter.params.provider.ValueSource;
 class AlloyVerifierTest {
     @TempDir
     Path directory;
+
+    @Test
+    void exportsEveryBooleanAndEnumCombinationExactlyOnce() throws Exception {
+        var models = Files.createDirectory(directory.resolve("models"));
+        Files.writeString(models.resolve("Product.als"), """
+                abstract sig Flag {}
+                one sig On, Off extends Flag {}
+                abstract sig Mode {}
+                one sig Red, Blue, Green extends Mode {}
+                pred allowed[x, y: Flag, m: Mode] {
+                    (m = Red implies (x = On and y = On)) and
+                    (m = Blue implies (x = On or y = On)) and
+                    (m = Green implies (x = On implies y = On))
+                }
+                pred Export {}
+                run Export for 3 expect 1
+                """);
+        Files.writeString(
+                models.resolve("Product.export"),
+                "input x Flag\ninput y Flag\ninput mode Mode\noutput allowed allowed\n");
+        AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases"));
+        var table = directory.resolve("cases/Product.states.tsv");
+        assertThat(Files.readAllLines(table).get(0)).isEqualTo("x\ty\tmode\tallowed");
+        var rows = StateTable.read(table, List.of("x", "y", "mode", "allowed"));
+        var expected = new HashSet<Map<String, String>>();
+        for (var x : List.of("On", "Off")) {
+            for (var y : List.of("On", "Off")) {
+                for (var mode : List.of("Red", "Blue", "Green")) {
+                    var allowed = mode.equals("Red")
+                            ? x.equals("On") && y.equals("On")
+                            : mode.equals("Blue")
+                                    ? x.equals("On") || y.equals("On")
+                                    : !x.equals("On") || y.equals("On");
+                    expected.add(Map.of("x", x, "y", y, "mode", mode, "allowed", allowed ? "TRUE" : "FALSE"));
+                }
+            }
+        }
+        assertThat(rows).hasSize(12);
+        assertThat(new HashSet<>(rows)).hasSize(12);
+        assertThat(new HashSet<>(rows)).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "output value missing",
+                "constant value ok\nconstant value duplicate",
+                "constant value ok\nmap absent x=y",
+                "input value Missing",
+                "constant value"
+            })
+    void rejectsInvalidPlansWithoutPublishingPartialExports(String plan) throws Exception {
+        var models = Files.createDirectory(directory.resolve("models"));
+        Files.writeString(models.resolve("Invalid.als"), "pred Export {}\nrun Export for 1 expect 1\n");
+        Files.writeString(models.resolve("Invalid.export"), plan);
+        var cases = Files.createDirectory(directory.resolve("cases"));
+        var output = Files.writeString(cases.resolve("Invalid.states.tsv"), "old export\n");
+        assertThatThrownBy(() -> AlloyVerifier.verify(models, directory.resolve("reports"), cases))
+                .isInstanceOf(Exception.class);
+        assertThat(output).doesNotExist();
+        try (var files = Files.list(cases)) {
+            assertThat(files.count()).isEqualTo(0);
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(
@@ -27,9 +93,8 @@ class AlloyVerifierTest {
     void rejectsUnsafeUnspecifiedOrMissingCommands(String model) throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
         Files.writeString(models.resolve("Example.als"), model);
-        assertThrows(
-                Exception.class,
-                () -> AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases")));
+        assertThatThrownBy(() -> AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases")))
+                .isInstanceOf(Exception.class);
     }
 
     @Test
@@ -49,13 +114,14 @@ class AlloyVerifierTest {
         Files.writeString(
                 models.resolve("Example.export"),
                 "input flag Flag\noutput allowed decision\nfixture author author flag\nstrings artifacts files flag\n");
-        assertEquals(2, AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases")));
+        assertThat(AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases")))
+                .isEqualTo(2);
         var rows = Files.readAllLines(directory.resolve("cases/Example.states.tsv"));
-        assertEquals(3, rows.size());
-        assertEquals("flag\tallowed\tauthor\tartifacts", rows.get(0));
-        assertTrue(rows.contains("On\tTRUE\tbot\t[\"build.gradle\",\"path, with spaces.java\"]"));
-        assertTrue(rows.contains("Off\tFALSE\thuman\t[\"src/App.java\"]"));
-        assertTrue(Files.exists(directory.resolve("reports/Example/002-Export.xml")));
+        assertThat(rows).hasSize(3);
+        assertThat(rows.get(0)).isEqualTo("flag\tallowed\tauthor\tartifacts");
+        assertThat(rows).contains("On\tTRUE\tbot\t[\"build.gradle\",\"path, with spaces.java\"]");
+        assertThat(rows).contains("Off\tFALSE\thuman\t[\"src/App.java\"]");
+        assertThat(directory.resolve("reports/Example/002-Export.xml")).exists();
     }
 
     @Test
@@ -68,11 +134,12 @@ class AlloyVerifierTest {
                 check Empty for 2 expect 1
                 """);
         var reports = directory.resolve("reports");
-        assertThrows(Exception.class, () -> AlloyVerifier.verify(models, reports, directory.resolve("cases")));
-        assertTrue(Files.readString(reports.resolve("Repeated/001-Empty.log")).contains("expected=0"));
-        assertTrue(Files.readString(reports.resolve("Repeated/002-Empty.log")).contains("expected=1"));
-        assertTrue(Files.exists(reports.resolve("Repeated/001-Empty.xml")));
-        assertTrue(Files.exists(reports.resolve("Repeated/002-Empty.xml")));
+        assertThatThrownBy(() -> AlloyVerifier.verify(models, reports, directory.resolve("cases")))
+                .isInstanceOf(Exception.class);
+        assertThat(Files.readString(reports.resolve("Repeated/001-Empty.log"))).contains("expected=0");
+        assertThat(Files.readString(reports.resolve("Repeated/002-Empty.log"))).contains("expected=1");
+        assertThat(reports.resolve("Repeated/001-Empty.xml")).exists();
+        assertThat(reports.resolve("Repeated/002-Empty.xml")).exists();
     }
 
     @Test
@@ -104,13 +171,13 @@ class AlloyVerifierTest {
             "true"
         });
         var rows = StateTable.read(directory.resolve("cases/Example.states.tsv"), List.of("allowed", "author"));
-        assertEquals(2, rows.size());
-        assertTrue(rows.stream()
-                .anyMatch(row ->
-                        row.get("allowed").equals("TRUE") && row.get("author").equals("bot")));
-        assertTrue(rows.stream()
-                .anyMatch(row ->
-                        row.get("allowed").equals("FALSE") && row.get("author").equals("human")));
+        assertThat(rows).hasSize(2);
+        assertThat(rows)
+                .anySatisfy(
+                        row -> assertThat(row).containsEntry("allowed", "TRUE").containsEntry("author", "bot"));
+        assertThat(rows)
+                .anySatisfy(
+                        row -> assertThat(row).containsEntry("allowed", "FALSE").containsEntry("author", "human"));
     }
 
     @Test
@@ -125,7 +192,7 @@ class AlloyVerifierTest {
         AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases"));
         var rows = StateTable.read(directory.resolve("cases/Strings.states.tsv"), List.of("values"));
         var values = StateTable.stringList(rows.get(0).get("values"));
-        assertEquals(List.of("a\"b", "c\\d", "line\nnext"), values);
+        assertThat(values).isEqualTo(List.of("a\"b", "c\\d", "line\nnext"));
     }
 
     @ParameterizedTest
@@ -137,9 +204,9 @@ class AlloyVerifierTest {
                 "fun value: one String { \"" + literal
                         + "\" }\npred Export { some value }\nrun Export for 1 expect 1\n");
         Files.writeString(models.resolve("Strings.export"), "fixture text value\n");
-        var error = assertThrows(
-                IllegalArgumentException.class,
+        var error = catchThrowable(
                 () -> AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases")));
-        assertTrue(error.getMessage().contains("tabs or line breaks"), error.getMessage());
+        assertThat(error).isInstanceOf(IllegalArgumentException.class);
+        assertThat(error.getMessage()).as(error.getMessage()).contains("tabs or line breaks");
     }
 }

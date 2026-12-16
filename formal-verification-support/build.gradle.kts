@@ -34,6 +34,9 @@ testing {
     suites {
         named<JvmTestSuite>("test") {
             useJUnitJupiter("6.1.3")
+            dependencies {
+                implementation("org.assertj:assertj-core:3.27.7")
+            }
         }
     }
 }

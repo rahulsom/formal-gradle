@@ -1,9 +1,6 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.rahulsom.formal.support.TlcStates;
 import java.io.File;
@@ -55,9 +52,11 @@ class ProvisioningConformanceTest {
             var extractions = new AtomicInteger();
             var operations = fixture.checkpoint(() -> {
                 extractions.incrementAndGet();
-                assertFalse(Files.exists(launcher), "A partial launcher must remain private");
+                assertThat(launcher)
+                        .as("A partial launcher must remain private")
+                        .doesNotExist();
                 try {
-                    assertEquals(1, fixture.stagingFiles().size());
+                    assertThat(fixture.stagingFiles()).hasSize(1);
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
@@ -67,18 +66,19 @@ class ProvisioningConformanceTest {
             });
             var result = "success";
             try {
-                assertEquals(launcher, fixture.provision("A", mirror, flag(state, "offline"), operations));
+                assertThat(fixture.provision("A", mirror, flag(state, "offline"), operations))
+                        .isEqualTo(launcher);
             } catch (Exception failure) {
                 result = classify(failure);
             }
-            assertEquals(state.get("result"), result, state::toString);
-            assertEquals(flag(state, "cacheReady"), Files.isRegularFile(launcher));
-            assertEquals(flag(state, "staged"), !fixture.stagingFiles().isEmpty());
-            assertEquals(flag(state, "network"), fixture.requests.get() > 0);
-            if (flag(state, "cacheHit")) assertEquals(0, extractions.get());
+            assertThat(result).as(state::toString).isEqualTo(state.get("result"));
+            assertThat(Files.isRegularFile(launcher)).isEqualTo(flag(state, "cacheReady"));
+            assertThat(!fixture.stagingFiles().isEmpty()).isEqualTo(flag(state, "staged"));
+            assertThat(fixture.requests.get() > 0).isEqualTo(flag(state, "network"));
+            if (flag(state, "cacheHit")) assertThat(extractions.get()).isEqualTo(0);
             if (result.equals("success")) {
-                assertArrayEquals(fixture.contents("A"), Files.readAllBytes(launcher));
-                if (File.separatorChar != '\\') assertTrue(Files.isExecutable(launcher));
+                assertThat(Files.readAllBytes(launcher)).containsExactly(fixture.contents("A"));
+                if (File.separatorChar != '\\') assertThat(launcher).isExecutable();
             }
         }
     }
@@ -89,32 +89,34 @@ class ProvisioningConformanceTest {
         }
         if (failure instanceof GradleException && failure.getMessage().contains("offline build")) return "offline";
         if (failure instanceof IOException && failure.getMessage().startsWith("SHA-256 mismatch")) return "checksum";
-        assertTrue(failure instanceof IOException || failure instanceof GradleException, failure::toString);
+        assertThat(failure instanceof IOException || failure instanceof GradleException)
+                .as(failure::toString)
+                .isTrue();
         return "archive";
     }
 
     static boolean flag(Map<String, String> state, String name) {
-        assertTrue(List.of("TRUE", "FALSE").contains(state.get(name)), () -> "Invalid boolean " + name + ": " + state);
+        assertThat(List.of("TRUE", "FALSE"))
+                .as(() -> "Invalid boolean " + name + ": " + state)
+                .contains(state.get(name));
         return state.get(name).equals("TRUE");
     }
 
     @Test
     void coversTheCompleteInputProductWithOnlyReachableCacheEntries() {
         var states = cases();
-        assertEquals(80, states.size());
-        assertEquals(
-                80,
-                states.stream()
+        assertThat(states).hasSize(80);
+        assertThat(states.stream()
                         .map(state -> INPUTS.stream().map(state::get).toList())
                         .distinct()
-                        .count());
-        assertTrue(states.stream()
-                .allMatch(
-                        state -> !flag(state, "cacheHit") || state.get("layout").equals("one")));
-        assertEquals(
-                19,
-                states.stream()
+                        .count())
+                .isEqualTo(80);
+        assertThat(states).allSatisfy(state -> {
+            if (flag(state, "cacheHit")) assertThat(state).containsEntry("layout", "one");
+        });
+        assertThat(states.stream()
                         .filter(state -> state.get("result").equals("success"))
-                        .count());
+                        .count())
+                .isEqualTo(19);
     }
 }

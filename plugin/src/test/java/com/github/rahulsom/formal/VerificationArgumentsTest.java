@@ -3,9 +3,7 @@ package com.github.rahulsom.formal;
 import static com.github.rahulsom.formal.VerificationTask.Tool.ALLIUM;
 import static com.github.rahulsom.formal.VerificationTask.Tool.ALLOY;
 import static com.github.rahulsom.formal.VerificationTask.Tool.TLC;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -18,54 +16,49 @@ class VerificationArgumentsTest {
     @Test
     void passesTheAlliumSpecificationAsOneArgument() {
         Path specification = SOURCE.resolve("Counter.allium");
-        assertEquals(
-                List.of(specification.toString()),
-                VerificationTask.verificationArguments(ALLIUM, specification, REPORT, false));
+        assertThat(VerificationTask.verificationArguments(ALLIUM, specification, REPORT, false))
+                .isEqualTo(List.of(specification.toString()));
     }
 
     @Test
     void directsAlloySolutionsToTheReportDirectory() {
         Path specification = SOURCE.resolve("Counter.als");
-        assertEquals(
-                List.of("-o", REPORT.resolve("results").toString(), specification.toString()),
-                VerificationTask.verificationArguments(ALLOY, specification, REPORT, false));
+        assertThat(VerificationTask.verificationArguments(ALLOY, specification, REPORT, false))
+                .isEqualTo(List.of("-o", REPORT.resolve("results").toString(), specification.toString()));
     }
 
     @Test
     void pairsTheTlcConfigurationWithItsSiblingModuleAndSetsTheStateDirectory() {
         Path specification = SOURCE.resolve("Counter.small.cfg");
-        assertEquals(
-                SOURCE.resolve("Counter.small.tla"),
-                VerificationTask.tlcModuleFor(specification.toFile()).toPath());
-        assertEquals(
-                List.of(
+        assertThat(VerificationTask.tlcModuleFor(specification.toFile()).toPath())
+                .isEqualTo(SOURCE.resolve("Counter.small.tla"));
+        assertThat(VerificationTask.verificationArguments(TLC, specification, REPORT, false))
+                .isEqualTo(List.of(
                         "-metadir",
                         REPORT.resolve("states").toString(),
                         "-config",
                         "Counter.small.cfg",
-                        "Counter.small.tla"),
-                VerificationTask.verificationArguments(TLC, specification, REPORT, false));
+                        "Counter.small.tla"));
     }
 
     @Test
     void disablesTraceFilesWhenUsingACustomTlc18Launcher() {
-        assertEquals(
-                List.of(
+        assertThat(VerificationTask.verificationArguments(TLC, SOURCE.resolve("Counter.cfg"), REPORT, true))
+                .isEqualTo(List.of(
                         "-noGenerateSpecTE",
                         "-noGenerateSpecTEBin",
                         "-metadir",
                         REPORT.resolve("states").toString(),
                         "-config",
                         "Counter.cfg",
-                        "Counter.tla"),
-                VerificationTask.verificationArguments(TLC, SOURCE.resolve("Counter.cfg"), REPORT, true));
+                        "Counter.tla"));
     }
 
     @Test
     void disablesGeneratedTraceFilesOnNewerTlcDependencies() {
-        assertFalse(VerificationTask.usesTlcTraceOptions("1.7.4"));
-        assertTrue(VerificationTask.usesTlcTraceOptions("1.8.0"));
-        assertTrue(VerificationTask.usesTlcTraceOptions("1.10.0"));
-        assertTrue(VerificationTask.usesTlcTraceOptions("2.0.0"));
+        assertThat(VerificationTask.usesTlcTraceOptions("1.7.4")).isFalse();
+        assertThat(VerificationTask.usesTlcTraceOptions("1.8.0")).isTrue();
+        assertThat(VerificationTask.usesTlcTraceOptions("1.10.0")).isTrue();
+        assertThat(VerificationTask.usesTlcTraceOptions("2.0.0")).isTrue();
     }
 }

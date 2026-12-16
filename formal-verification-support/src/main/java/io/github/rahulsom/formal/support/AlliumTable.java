@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -318,6 +319,18 @@ public final class AlliumTable {
      * @throws IllegalStateException if verification, coverage or determinism checks fail
      */
     public long verifyAndExport(Path output, String expectedViolation) throws IOException {
+        Files.deleteIfExists(output);
+        var staged = Files.createTempFile(output.toAbsolutePath().getParent(), "cases-", ".tmp");
+        try {
+            var count = writeExport(staged, expectedViolation);
+            Files.move(staged, output, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            return count;
+        } finally {
+            Files.deleteIfExists(staged);
+        }
+    }
+
+    private long writeExport(Path output, String expectedViolation) throws IOException {
         if (!expectedViolation.isEmpty() && !invariants.containsKey(expectedViolation))
             throw new IllegalArgumentException("Unknown expected invariant: " + expectedViolation);
 
