@@ -30,7 +30,7 @@ class ProvisioningConformanceTest {
     Path directory;
 
     static List<Map<String, String>> cases() {
-        var exports = Path.of(System.getProperty("formal.tlaplus.exportDirectory"));
+        var exports = SelfVerification.exports();
         return TlcStates.read(
                         exports.resolve("Provisioning.states.dump"),
                         List.of("phase", "result", "cacheReady", "staged", "network"))

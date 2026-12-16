@@ -1,5 +1,6 @@
 package com.github.rahulsom.formal;
 
+import io.github.rahulsom.formal.support.StateExports;
 import java.util.List;
 import javax.inject.Inject;
 import org.gradle.api.file.DirectoryProperty;
@@ -24,7 +25,7 @@ abstract class ExportedStatesArguments implements CommandLineArgumentProvider {
     @Override
     public Iterable<String> asArguments() {
         return getEnabled().get()
-                ? List.of("-Dformal." + getLanguage().get() + ".exportDirectory="
+                ? List.of("-D" + StateExports.directoryProperty(getLanguage().get()) + "="
                         + getDirectory().get().getAsFile().getAbsolutePath())
                 : List.of();
     }

@@ -75,4 +75,42 @@ class TlcStatesTest {
         assertEquals(List.of(), TlcStates.stringTuple("<<>>"));
         assertEquals(List.of("a\"b", "c\\d"), TlcStates.stringTuple("<<\"a\\\"b\", \"c\\\\d\">>"));
     }
+
+    @Test
+    void bindsRawValuesAndPreservesQuotedTypes() throws Exception {
+        var dump = directory.resolve("typed.dump");
+        Files.writeString(dump, """
+                State 1:
+                /\\ quoted = "TRUE"
+                /\\ active = TRUE
+                /\\ count = -7
+                /\\ widths = <<-2,
+                    0, 9>>
+                /\\ empty = <<>>
+                """);
+        try (var states = TlcStates.stream(dump, List.of("quoted", "active", "count", "widths", "empty"), state -> {
+            assertEquals("TRUE", state.text("quoted"));
+            assertTrue(state.bool("active"));
+            assertEquals(-7, state.integer("count"));
+            assertEquals(List.of(-2, 0, 9), state.integers("widths"));
+            assertEquals(List.of(), state.integers("empty"));
+            assertThrows(IllegalArgumentException.class, () -> state.bool("quoted"));
+            assertThrows(IllegalArgumentException.class, () -> state.text("active"));
+            return state.integer("count");
+        })) {
+            assertEquals(List.of(-7), states.toList());
+        }
+        assertThrows(IllegalArgumentException.class, () -> TlcStates.integerTuple("<<2147483648>>"));
+        assertThrows(IllegalArgumentException.class, () -> TlcStates.integerTuple("<<\"2\">>"));
+    }
+
+    @Test
+    void resolvesNestedModuleExportsAndRejectsTraversal() {
+        assertEquals(
+                directory.resolve("inventory/Stock.states.dump"),
+                TlcStates.dumpPath(directory, Path.of("inventory/Stock.tla")));
+        assertThrows(IllegalArgumentException.class, () -> TlcStates.dumpPath(directory, Path.of("../Stock.tla")));
+        assertThrows(
+                IllegalArgumentException.class, () -> TlcStates.dumpPath(directory, directory.resolve("Stock.tla")));
+    }
 }

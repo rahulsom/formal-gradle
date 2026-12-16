@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -41,7 +42,7 @@ public final class TlcStates {
      * @return immutable states in dump order
      */
     public static List<Map<String, String>> read(Reader reader, List<String> requiredVariables) {
-        return states(StateStreams.buffer(reader), requiredVariables).toList();
+        return states(StateStreams.buffer(reader), requiredVariables, true).toList();
     }
 
     /**
@@ -53,7 +54,7 @@ public final class TlcStates {
      * @return a sequential stream of immutable states
      */
     public static Stream<Map<String, String>> stream(Path path, List<String> requiredVariables) {
-        return StateStreams.open(path, reader -> states(reader, requiredVariables));
+        return StateStreams.open(path, reader -> states(reader, requiredVariables, true));
     }
 
     /**
@@ -64,25 +65,100 @@ public final class TlcStates {
      * @return the decoded immutable string list
      */
     public static List<String> stringTuple(String value) {
-        var tuple = value.strip();
-        if (!tuple.startsWith("<<") || !tuple.endsWith(">>")) {
-            throw new IllegalArgumentException("Expected a TLC string tuple: " + value);
-        }
-        return StringValues.list("[" + tuple.substring(2, tuple.length() - 2) + "]");
+        return StringValues.list(tupleAsArray(value));
     }
 
-    private static Stream<Map<String, String>> states(BufferedReader reader, List<String> requiredVariables) {
-        var parser = new Parser(reader);
+    /**
+     * Decodes a flat TLC tuple of integers, including empty and wrapped tuples.
+     * @param value a value such as {@code <<-1, 2>>}
+     * @return the decoded immutable integer list
+     */
+    public static List<Integer> integerTuple(String value) {
+        return StringValues.integers(tupleAsArray(value));
+    }
+
+    /**
+     * Resolves the dump for a source-relative TLA+ module under an export directory.
+     * @param directory the export directory
+     * @param module a source-relative path ending in {@code .tla}
+     * @return the dump path
+     */
+    public static Path dumpPath(Path directory, Path module) {
+        Path prefix = dumpPrefix(directory, module);
+        return prefix.resolveSibling(prefix.getFileName() + ".dump");
+    }
+
+    /**
+     * Resolves the path prefix passed to TLC's dump option.
+     * @param directory the export directory
+     * @param module a source-relative path ending in {@code .tla}
+     * @return the path before TLC appends the dump extension
+     */
+    public static Path dumpPrefix(Path directory, Path module) {
+        if (module.isAbsolute()
+                || module.startsWith("..")
+                || !module.normalize().equals(module)
+                || !module.toString().endsWith(".tla")) {
+            throw new IllegalArgumentException("Expected a source-relative .tla path: " + module);
+        }
+        String name = module.getFileName().toString();
+        return directory.resolve(module.resolveSibling(name.substring(0, name.length() - 4) + ".states"));
+    }
+
+    /**
+     * Opens a typed stream for a source-relative TLA+ module. Close it after use.
+     * @param module a source-relative path ending in {@code .tla}
+     * @param requiredVariables variables that every consumed state must contain
+     * @param binding the typed state mapper
+     * @param <T> the bound state type
+     * @return a sequential stream in dump order
+     */
+    public static <T> Stream<T> stream(String module, List<String> requiredVariables, Function<TlcState, T> binding) {
+        return stream(dumpPath(StateExports.directory("tlaplus"), Path.of(module)), requiredVariables, binding);
+    }
+
+    /**
+     * Opens a typed stream from an explicit dump path. Close it after use.
+     * @param path the UTF-8 TLC state dump
+     * @param requiredVariables variables that every consumed state must contain
+     * @param binding the typed state mapper
+     * @param <T> the bound state type
+     * @return a sequential stream in dump order
+     */
+    public static <T> Stream<T> stream(Path path, List<String> requiredVariables, Function<TlcState, T> binding) {
+        return StateStreams.open(path, reader -> states(reader, requiredVariables, false))
+                .map(values -> {
+                    try {
+                        return binding.apply(new TlcState(values));
+                    } catch (IllegalArgumentException e) {
+                        throw new IllegalArgumentException(path + ": " + e.getMessage(), e);
+                    }
+                });
+    }
+
+    private static String tupleAsArray(String value) {
+        var tuple = value.strip();
+        if (!tuple.startsWith("<<") || !tuple.endsWith(">>")) {
+            throw new IllegalArgumentException("Expected a TLC tuple: " + value);
+        }
+        return "[" + tuple.substring(2, tuple.length() - 2) + "]";
+    }
+
+    private static Stream<Map<String, String>> states(
+            BufferedReader reader, List<String> requiredVariables, boolean decodeStrings) {
+        var parser = new Parser(reader, decodeStrings);
         return StateStreams.states(parser::next, requiredVariables);
     }
 
     private static final class Parser {
         private final BufferedReader reader;
+        private final boolean decodeStrings;
         private String pendingHeader;
         private long lineNumber;
 
-        private Parser(BufferedReader reader) {
+        private Parser(BufferedReader reader, boolean decodeStrings) {
             this.reader = reader;
+            this.decodeStrings = decodeStrings;
         }
 
         private String line() {
@@ -142,7 +218,7 @@ public final class TlcStates {
             if (value.isEmpty()) {
                 throw malformed("Empty value for " + name);
             }
-            var scalar = value.startsWith("\"") ? StringValues.scalar(value) : value;
+            var scalar = decodeStrings && value.startsWith("\"") ? StringValues.scalar(value) : value;
             if (state.putIfAbsent(name, scalar) != null) {
                 throw malformed("Duplicate variable " + name);
             }

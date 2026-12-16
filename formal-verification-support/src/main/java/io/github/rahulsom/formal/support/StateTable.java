@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
@@ -50,6 +51,54 @@ public final class StateTable {
      */
     public static Stream<Map<String, String>> stream(Path path, List<String> requiredVariables) {
         return StateStreams.open(path, reader -> states(reader, requiredVariables));
+    }
+
+    /**
+     * Opens a typed stream from a source-relative Alloy or Allium specification. Close it after use.
+     * @param language {@code alloy} or {@code allium}
+     * @param specification a source-relative specification path
+     * @param requiredColumns columns that the header must contain
+     * @param binding the typed row mapper
+     * @param <T> the bound row type
+     * @return a sequential stream in table order
+     */
+    public static <T> Stream<T> stream(
+            String language, String specification, List<String> requiredColumns, Function<StateValues, T> binding) {
+        String extension = switch (language) {
+            case "alloy" -> ".als";
+            case "allium" -> ".allium";
+            default -> throw new IllegalArgumentException("Unsupported state table language: " + language);
+        };
+        Path relative = Path.of(specification);
+        if (relative.isAbsolute()
+                || relative.startsWith("..")
+                || !relative.normalize().equals(relative)
+                || !specification.endsWith(extension)) {
+            throw new IllegalArgumentException("Expected a source-relative " + extension + " path: " + specification);
+        }
+        String name = relative.getFileName().toString();
+        Path table = StateExports.directory(language)
+                .resolve(
+                        relative.resolveSibling(name.substring(0, name.length() - extension.length()) + ".states.tsv"));
+        return stream(table, requiredColumns, binding);
+    }
+
+    /**
+     * Opens a typed stream from an explicit table path. Close it after use.
+     * @param path the UTF-8 state table
+     * @param requiredColumns columns that the header must contain
+     * @param binding the typed row mapper
+     * @param <T> the bound row type
+     * @return a sequential stream in table order
+     */
+    public static <T> Stream<T> stream(Path path, List<String> requiredColumns, Function<StateValues, T> binding) {
+        return stream(path, requiredColumns).map(values -> {
+            try {
+                return binding.apply(new StateValues(values, false));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException(path + ": " + e.getMessage(), e);
+            }
+        });
     }
 
     /**

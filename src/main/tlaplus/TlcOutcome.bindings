@@ -1,0 +1,6 @@
+package com.github.rahulsom.formal
+expectation enum Expectation ORDINARY=ordinary COUNTEREXAMPLE=counterexample
+exitCode
+report
+phase enum Phase OBSERVED=observed DECIDED=decided
+accepted

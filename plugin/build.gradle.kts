@@ -31,6 +31,7 @@ testing {
         register<JvmTestSuite>("integrationTest") {
             dependencies {
                 implementation(project())
+                implementation(project(":formal-verification-support"))
             }
             targets.configureEach {
                 testTask.configure {
@@ -43,6 +44,7 @@ testing {
                     systemProperty("formalGradleCheckoutDir", checkout.asFile.absolutePath)
                     systemProperty("formalGradleVersion", project.version.toString())
                     inputs.dir(checkout.dir("formal-verification-support/src/main"))
+                    inputs.dir(checkout.dir("src/main/tlaplus")).withPathSensitivity(PathSensitivity.RELATIVE)
                     inputs.files(
                         checkout.file("settings.gradle.kts"),
                         checkout.file("build.gradle.kts"),
@@ -69,13 +71,25 @@ tasks.processResources {
     }
 }
 
+// Compile the conformance tests against the current generator's bindings.
+val outcomeModelDirectory = rootProject.layout.projectDirectory.dir("src/main/tlaplus")
+val outcomeBinding = outcomeModelDirectory.file("TlcOutcome.bindings")
+val generatedOutcome = layout.buildDirectory.dir("generated/sources/tlc-outcome/integrationTest/java")
+val generateOutcomeBinding = tasks.register<JavaExec>("generateOutcomeBinding") {
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.github.rahulsom.formal.StateBindings")
+    args(outcomeModelDirectory.asFile, generatedOutcome.get().asFile, outcomeBinding.asFile.name)
+    inputs.files(outcomeBinding, outcomeModelDirectory.file("TlcOutcome.tla")).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(generatedOutcome)
+}
+
+sourceSets["integrationTest"].apply {
+    java.srcDir(files(generatedOutcome).builtBy(generateOutcomeBinding))
+}
+
 tasks.test {
     testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     systemProperty("formalGradleVersion", project.version.toString())
-    val states = rootProject.layout.buildDirectory.dir("formal/tlaplus")
-    inputs.dir(states).withPropertyName("formalModels").withPathSensitivity(PathSensitivity.RELATIVE)
-    dependsOn(rootProject.tasks.named("tlc"))
-    systemProperty("formal.tlaplus.exportDirectory", states.get().asFile.absolutePath)
 }
 
 tasks.check {
