@@ -70,9 +70,6 @@ final class BindingInference {
         }
         // Infer only an ordinary conjunction of direct memberships.
         String[] clauses = typeOK.split(Pattern.quote("/\\"), -1);
-        if (clauses.length > 1 && !clauses[0].isBlank()) {
-            return fields;
-        }
         var inferred = projected ? new LinkedHashMap<String, String>() : new LinkedHashMap<>(fields);
         for (var clause : clauses) {
             if (clause.isBlank()) continue;
@@ -155,7 +152,12 @@ final class BindingInference {
                 case "output", "fixture" -> callables.get(column[2].split(" ", 2)[0]);
                 default -> throw new IllegalStateException("Unexpected export column " + column[0]);
             };
-            fields.put(column[1], transformed(lines, column[1]) ? "string" : type);
+            if (column[0].equals("fixture") && "int".equals(type)) {
+                // AlloyVerifier.fixture only serializes booleans and strings.
+                fields.put(column[1], null);
+            } else {
+                fields.put(column[1], transformed(lines, column[1]) ? "string" : type);
+            }
         }
         return fields;
     }

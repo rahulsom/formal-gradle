@@ -212,7 +212,8 @@ Inference reads source and export plans without running any verifier.
   literals.
 * Alloy infers text for `input` and `constant` columns and string lists for `strings` columns.
   For `output` and `fixture`, it recognizes local predicates as Boolean and local functions
-  with scalar `Int` or `String` returns.
+  with scalar `String` returns. Scalar `Int` inference applies to `output` columns.
+  The `fixture` exporter supports predicates and string-valued functions.
 * TSV scalar formatting transforms produce text bindings. Configure Java enum names and mappings
   explicitly.
 

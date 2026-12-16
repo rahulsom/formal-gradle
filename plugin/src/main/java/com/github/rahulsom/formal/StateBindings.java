@@ -35,6 +35,20 @@ final class StateBindings {
         }
     }
 
+    private static final Set<String> RESERVED_FIELDS = Set.of(
+            "clone",
+            "finalize",
+            "getClass",
+            "hashCode",
+            "notify",
+            "notifyAll",
+            "toString",
+            "wait",
+            "stream",
+            "List",
+            "TlcStates",
+            "StateTable");
+
     private StateBindings() {}
 
     // The plugin build uses this entry point to generate bindings for its own tests.
@@ -161,15 +175,13 @@ final class StateBindings {
         }
         var fields = new ArrayList<Field>();
         var names = new HashSet<String>();
-        var enumNames =
-                new HashSet<>(Set.of(className, "List", "String", "Integer", "Stream", "TlcStates", "StateTable"));
+        var enumNames = new HashSet<>(
+                Set.of(className, "List", "String", "Integer", "Stream", "TlcStates", "StateTable", "java"));
         for (var line : lines) {
             var tokens = line.split("\\s+");
             var field = tokens[0];
             requireIdentifier(field, schema);
-            if (Set.of("clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait", "stream")
-                            .contains(field)
-                    || !names.add(field)) {
+            if (RESERVED_FIELDS.contains(field) || !names.add(field)) {
                 throw invalid(schema, "Duplicate or reserved field " + field);
             }
             if (tokens.length == 1) {
@@ -225,6 +237,11 @@ final class StateBindings {
         if (fields.isEmpty()) {
             throw invalid(schema, "Expected at least one field");
         }
+        for (var field : fields) {
+            if (field.enumType() != null && names.contains(field.enumType().name())) {
+                throw invalid(schema, "Field " + field.enumType().name() + " conflicts with a binding enum");
+            }
+        }
         return new Binding(packageName, fields);
     }
 
@@ -252,6 +269,10 @@ final class StateBindings {
 
     private record EnumType(String name, Map<String, String> values) {
         String javaSource() {
+            String parameter = "value";
+            while (values.containsKey(parameter)) {
+                parameter = "_" + parameter;
+            }
             var arms = values.entrySet().stream()
                     .map(entry -> "                case " + quote(entry.getValue()) + " -> " + entry.getKey() + ";")
                     .collect(Collectors.joining("\n"));
@@ -259,14 +280,15 @@ final class StateBindings {
                         public enum %s {
                             %s;
 
-                            private static %s fromExport(String value) {
-                                return switch (value) {
+                            private static %s fromExport(String %s) {
+                                return switch (%s) {
                     %s
-                                    default -> throw new IllegalArgumentException("Unknown %s value: " + value);
+                                    default -> throw new java.lang.IllegalArgumentException("Unknown %s value: " + %s);
                                 };
                             }
                         }
-                    """.formatted(name, String.join(", ", values.keySet()), name, arms, name);
+                    """.formatted(
+                    name, String.join(", ", values.keySet()), name, parameter, parameter, arms, name, parameter);
         }
     }
 
