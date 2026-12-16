@@ -3,6 +3,7 @@ package com.github.rahulsom.formal;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 
 record AlloyExportPlan(List<String[]> instructions, List<String[]> columns) {
@@ -24,6 +25,15 @@ record AlloyExportPlan(List<String[]> instructions, List<String[]> columns) {
                 .toList();
         if (columns.isEmpty()) {
             throw new IllegalArgumentException("At least one export column is required: " + path);
+        }
+        var names = new HashSet<String>();
+        for (var column : columns) {
+            if (column[1].isBlank() || !names.add(column[1]))
+                throw new IllegalArgumentException("Invalid or repeated export column: " + column[1]);
+        }
+        for (var instruction : instructions) {
+            if (!names.contains(instruction[1]))
+                throw new IllegalArgumentException("Unknown export column: " + instruction[1]);
         }
         return new AlloyExportPlan(instructions, columns);
     }

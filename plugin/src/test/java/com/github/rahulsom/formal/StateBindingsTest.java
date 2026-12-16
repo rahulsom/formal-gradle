@@ -1,9 +1,7 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.github.rahulsom.formal.support.TlcStates;
 import java.nio.file.Files;
@@ -24,17 +22,23 @@ class StateBindingsTest {
     @ParameterizedTest
     @ValueSource(strings = {"List", "TlcStates", "StateTable"})
     void rejectsFieldsThatShadowGeneratedHelpers(String name) {
-        var failure = assertThrows(IllegalArgumentException.class, () -> generate(name + " int"));
-        assertTrue(failure.getMessage().contains("Duplicate or reserved field " + name), failure::getMessage);
+        var failure = catchThrowable(() -> generate(name + " int"));
+        assertThat(failure).isInstanceOf(IllegalArgumentException.class);
+        assertThat(failure.getMessage().contains("Duplicate or reserved field " + name))
+                .as(failure::getMessage)
+                .isTrue();
     }
 
     @Test
     void rejectsFieldsThatShadowBindingEnums() {
-        var failure = assertThrows(IllegalArgumentException.class, () -> generate("""
+        var failure = catchThrowable(() -> generate("""
             Phase int
             phase enum Phase READY=ready
             """));
-        assertTrue(failure.getMessage().contains("Field Phase conflicts with a binding enum"), failure::getMessage);
+        assertThat(failure).isInstanceOf(IllegalArgumentException.class);
+        assertThat(failure.getMessage().contains("Field Phase conflicts with a binding enum"))
+                .as(failure::getMessage)
+                .isTrue();
     }
 
     @Test
@@ -46,10 +50,9 @@ class StateBindingsTest {
                 .getLocation()
                 .toURI());
         var compiler = ToolProvider.getSystemJavaCompiler();
-        assertEquals(
-                0,
-                compiler.run(
-                        null, null, null, "--release", "17", "-classpath", classpath.toString(), source.toString()));
+        assertThat(compiler.run(
+                        null, null, null, "--release", "17", "-classpath", classpath.toString(), source.toString()))
+                .isEqualTo(0);
     }
 
     @Test
@@ -62,7 +65,7 @@ class StateBindingsTest {
             ====
             """);
         var inferred = BindingInference.infer(StateBindings.Format.TLC, model, null);
-        assertEquals(Map.of("ready", "boolean", "count", "int"), inferred);
+        assertThat(inferred).isEqualTo(Map.of("ready", "boolean", "count", "int"));
     }
 
     @Test
@@ -75,9 +78,8 @@ class StateBindingsTest {
                       /\\ count \\in Nat
             ====
             """);
-        assertEquals(
-                Map.of("phase", "string", "count", "int"),
-                BindingInference.infer(StateBindings.Format.TLC, model, null));
+        assertThat(BindingInference.infer(StateBindings.Format.TLC, model, null))
+                .isEqualTo(Map.of("phase", "string", "count", "int"));
     }
 
     @Test
@@ -90,9 +92,9 @@ class StateBindingsTest {
             ====
             """);
         var inferred = BindingInference.infer(StateBindings.Format.TLC, model, null);
-        assertEquals(Set.of("phase", "count"), inferred.keySet());
-        assertNull(inferred.get("phase"));
-        assertNull(inferred.get("count"));
+        assertThat(inferred.keySet()).isEqualTo(Set.of("phase", "count"));
+        assertThat(inferred.get("phase")).isNull();
+        assertThat(inferred.get("count")).isNull();
     }
 
     @Test
@@ -110,10 +112,10 @@ class StateBindingsTest {
             replace count 1 one
             """);
         var inferred = BindingInference.infer(StateBindings.Format.ALLOY, model, plan);
-        assertTrue(inferred.containsKey("count"));
-        assertNull(inferred.get("count"));
-        assertEquals("string", inferred.get("label"));
-        assertEquals("int", inferred.get("total"));
+        assertThat(inferred.containsKey("count")).isTrue();
+        assertThat(inferred.get("count")).isNull();
+        assertThat(inferred.get("label")).isEqualTo("string");
+        assertThat(inferred.get("total")).isEqualTo("int");
     }
 
     private Path generate(String fields) throws Exception {

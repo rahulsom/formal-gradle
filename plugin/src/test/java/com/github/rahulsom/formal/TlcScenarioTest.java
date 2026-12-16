@@ -1,6 +1,7 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,13 +21,16 @@ class TlcScenarioTest {
         var config = Files.writeString(
                 group.resolve("Unlocked.counterexample.cfg"), "INVARIANT InventorySafe \\* witness\n");
         var scenario = TlcScenario.from(config);
-        assertEquals(module, scenario.module());
-        assertTrue(scenario.accepts(12, "Invariant InventorySafe is violated."));
-        assertTrue(scenario.accepts(12, "Invariant InventorySafe is violated by the initial state:\n"));
-        assertFalse(scenario.accepts(12, "Invariant InventorySafeOther is violated by the initial state:\n"));
-        assertFalse(scenario.accepts(12, "Invariant SomethingElse is violated."));
-        assertFalse(scenario.accepts(1, "Invariant InventorySafe is violated."));
-        assertFalse(scenario.accepts(0, "Model checking completed. No error has been found."));
+        assertThat(scenario.module()).isEqualTo(module);
+        assertThat(scenario.accepts(12, "Invariant InventorySafe is violated.")).isTrue();
+        assertThat(scenario.accepts(12, "Invariant InventorySafe is violated by the initial state:\n"))
+                .isTrue();
+        assertThat(scenario.accepts(12, "Invariant InventorySafeOther is violated by the initial state:\n"))
+                .isFalse();
+        assertThat(scenario.accepts(12, "Invariant SomethingElse is violated.")).isFalse();
+        assertThat(scenario.accepts(1, "Invariant InventorySafe is violated.")).isFalse();
+        assertThat(scenario.accepts(0, "Model checking completed. No error has been found."))
+                .isFalse();
     }
 
     @ParameterizedTest
@@ -41,7 +45,7 @@ class TlcScenarioTest {
             })
     void rejectsAmbiguousCounterexamples(String config) throws Exception {
         var file = Files.writeString(root.resolve("Unsafe.counterexample.cfg"), config);
-        assertThrows(IllegalArgumentException.class, () -> TlcScenario.from(file));
+        assertThatThrownBy(() -> TlcScenario.from(file)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -51,10 +55,11 @@ class TlcScenarioTest {
         var sibling = Files.writeString(nested.resolve("Stock.tla"), "module");
         var config = Files.writeString(nested.resolve("Stock.cfg"), "INVARIANT Safe");
         var scenario = TlcScenario.from(config);
-        assertEquals(sibling, scenario.module());
-        assertTrue(scenario.accepts(0, "Model checking completed. No error has been found."));
-        assertFalse(scenario.accepts(0, "Parsing finished"));
-        assertFalse(scenario.accepts(12, "Invariant Safe is violated."));
+        assertThat(scenario.module()).isEqualTo(sibling);
+        assertThat(scenario.accepts(0, "Model checking completed. No error has been found."))
+                .isTrue();
+        assertThat(scenario.accepts(0, "Parsing finished")).isFalse();
+        assertThat(scenario.accepts(12, "Invariant Safe is violated.")).isFalse();
     }
 
     @Test
@@ -70,6 +75,6 @@ class TlcScenarioTest {
                 CONSTANT message = "(* keep *)"
                 INVARIANT InventorySafe
                 """);
-        assertEquals("InventorySafe", TlcScenario.from(file).expectedViolation());
+        assertThat(TlcScenario.from(file).expectedViolation()).isEqualTo("InventorySafe");
     }
 }

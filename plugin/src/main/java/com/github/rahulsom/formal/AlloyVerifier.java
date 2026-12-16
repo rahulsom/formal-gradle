@@ -11,6 +11,7 @@ import edu.mit.csail.sdg.translator.A4TupleSet;
 import edu.mit.csail.sdg.translator.TranslateAlloyToKodkod;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -90,6 +91,18 @@ final class AlloyVerifier {
     }
 
     private static void export(CompModule world, A4Solution solution, Path plan, Path destination) throws Exception {
+        Files.deleteIfExists(destination);
+        var staged = Files.createTempFile(destination.toAbsolutePath().getParent(), "cases-", ".tmp");
+        try {
+            writeExport(world, solution, plan, staged);
+            Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(staged);
+        }
+    }
+
+    private static void writeExport(CompModule world, A4Solution solution, Path plan, Path destination)
+            throws Exception {
         var sigs = new LinkedHashMap<String, Sig>();
         for (var sig : world.getAllReachableSigs()) {
             sigs.put(sig.label.replace("this/", ""), sig);

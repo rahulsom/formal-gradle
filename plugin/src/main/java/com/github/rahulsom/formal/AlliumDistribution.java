@@ -109,7 +109,14 @@ record AlliumDistribution(String classifier, String extension, String executable
                 .resolve(fileName() + ".unpacked")
                 .resolve(actual)
                 .resolve(executable);
-        if (Files.isRegularFile(launcher)) {
+        var receipt = launcher.resolveSibling(executable + ".sha256");
+        if (Files.isRegularFile(launcher)
+                && Files.isRegularFile(receipt)
+                && archiveChecksum(launcher)
+                        .equals(new String(Files.readAllBytes(receipt), StandardCharsets.UTF_8).strip())
+                && (File.separatorChar == '\\'
+                        || Files.isExecutable(launcher)
+                        || launcher.toFile().setExecutable(true, true))) {
             return launcher;
         }
         if (offline && !"file".equalsIgnoreCase(url.getScheme())) {
@@ -234,6 +241,22 @@ record AlliumDistribution(String classifier, String extension, String executable
                         throw new IOException("Expected one " + executable + " in " + fileName());
                     }
                     Files.copy(matches.iterator().next().toPath(), staged, StandardCopyOption.REPLACE_EXISTING);
+                    // Publish integrity evidence first so a visible launcher always has a receipt.
+                    var receipt = launcher.resolveSibling(executable + ".sha256");
+                    var temporaryReceipt = Files.createTempFile(launcher.getParent(), "receipt-", ".tmp");
+                    try {
+                        Files.writeString(temporaryReceipt, archiveChecksum(staged));
+                        publishVerifiedFile(
+                                temporaryReceipt,
+                                receipt,
+                                (source, target) -> Files.move(
+                                        source,
+                                        target,
+                                        StandardCopyOption.ATOMIC_MOVE,
+                                        StandardCopyOption.REPLACE_EXISTING));
+                    } finally {
+                        Files.deleteIfExists(temporaryReceipt);
+                    }
                 },
                 (staged, target) -> Files.move(
                         staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING));
@@ -256,14 +279,18 @@ record AlliumDistribution(String classifier, String extension, String executable
             if (File.separatorChar != '\\' && !staged.toFile().setExecutable(true, true)) {
                 throw new IOException("Could not make " + launcher.getFileName() + " executable");
             }
-            try {
-                mover.move(staged, launcher);
-            } catch (AccessDeniedException | FileAlreadyExistsException failure) {
-                // Windows can reject a racing replacement after another caller publishes this verified archive.
-                if (!Files.isRegularFile(launcher)) throw failure;
-            }
+            publishVerifiedFile(staged, launcher, mover);
         } finally {
             Files.deleteIfExists(staged);
+        }
+    }
+
+    private static void publishVerifiedFile(Path staged, Path target, LauncherMover mover) throws IOException {
+        try {
+            mover.move(staged, target);
+        } catch (AccessDeniedException | FileAlreadyExistsException failure) {
+            // Windows can reject a racing replacement after another caller publishes identical verified bytes.
+            if (!Files.isRegularFile(target) || !archiveChecksum(staged).equals(archiveChecksum(target))) throw failure;
         }
     }
 

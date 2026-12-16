@@ -1,0 +1,15 @@
+-- allium: 3
+enum Mode { red | blue | green }
+entity Decision {
+    x: Boolean
+    y: Boolean
+    mode: Mode
+    result: Boolean
+    allowed: if mode = red: x and y else if mode = blue: x or y else: x implies y
+    invariant Correct { result = allowed }
+}
+given { item: Decision }
+rule Decide {
+    when: Inspect()
+    ensures: item.result = item.allowed
+}

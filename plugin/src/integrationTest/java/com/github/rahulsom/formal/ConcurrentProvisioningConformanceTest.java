@@ -1,12 +1,8 @@
 package com.github.rahulsom.formal;
 
 import static com.github.rahulsom.formal.ProvisioningConformanceTest.flag;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.github.rahulsom.formal.support.TlcStates;
 import java.io.IOException;
@@ -125,44 +121,44 @@ class ConcurrentProvisioningConformanceTest {
             try (var attempt = new Attempt(fixture, "A")) {
                 attempt.start(true);
                 Files.createDirectory(fixture.launcher("A"));
-                var failure = assertThrows(ExecutionException.class, attempt::commit);
-                assertTrue(failure.getCause() instanceof IOException, failure::toString);
-                assertTrue(fixture.stagingFiles().isEmpty());
-                assertFalse(Files.isRegularFile(fixture.launcher("A")));
+                var failure = catchThrowable(attempt::commit);
+                assertThat(failure).isInstanceOf(ExecutionException.class);
+                assertThat(failure.getCause() instanceof IOException)
+                        .as(failure::toString)
+                        .isTrue();
+                assertThat(fixture.stagingFiles()).isEmpty();
+                assertThat(Files.isRegularFile(fixture.launcher("A"))).isFalse();
             }
         }
     }
 
     private static void assertSnapshot(ProvisioningFixture fixture, Map<String, String> state) throws Exception {
-        assertNotNull(state);
+        assertThat(state).isNotNull();
         for (var key : List.of("A", "B")) {
             var launcher = fixture.launcher(key);
-            assertEquals(flag(state, "cache" + key), Files.isRegularFile(launcher), state::toString);
-            if (Files.isRegularFile(launcher)) assertArrayEquals(fixture.contents(key), Files.readAllBytes(launcher));
+            assertThat(Files.isRegularFile(launcher)).as(state::toString).isEqualTo(flag(state, "cache" + key));
+            if (Files.isRegularFile(launcher))
+                assertThat(Files.readAllBytes(launcher)).containsExactly(fixture.contents(key));
         }
-        assertEquals(
-                (flag(state, "temp1") ? 1 : 0) + (flag(state, "temp2") ? 1 : 0),
-                fixture.stagingFiles().size(),
-                state::toString);
+        assertThat(fixture.stagingFiles())
+                .as(state::toString)
+                .hasSize((flag(state, "temp1") ? 1 : 0) + (flag(state, "temp2") ? 1 : 0));
     }
 
     @Test
     void coversBothArchiveIdentitiesAllSchedulesAndEveryTerminalOutcome() {
         var finalStates = schedules().toList();
-        assertEquals(104, finalStates.size());
-        assertEquals(
-                104,
-                finalStates.stream()
+        assertThat(finalStates).hasSize(104);
+        assertThat(finalStates.stream()
                         .map(state -> List.of(state.get("sameArchive"), state.get("schedule")))
                         .distinct()
-                        .count());
-        assertEquals(
-                Set.of("TRUE", "FALSE"),
-                finalStates.stream().map(state -> state.get("sameArchive")).collect(Collectors.toSet()));
+                        .count())
+                .isEqualTo(104);
+        assertThat(finalStates.stream().map(state -> state.get("sameArchive")).collect(Collectors.toSet()))
+                .isEqualTo(Set.of("TRUE", "FALSE"));
         for (var actor : List.of("phase1", "phase2")) {
-            assertEquals(
-                    TERMINAL,
-                    finalStates.stream().map(state -> state.get(actor)).collect(Collectors.toSet()));
+            assertThat(finalStates.stream().map(state -> state.get(actor)).collect(Collectors.toSet()))
+                    .isEqualTo(TERMINAL);
         }
     }
 
@@ -204,16 +200,20 @@ class ConcurrentProvisioningConformanceTest {
             thread.start();
             if (extracts) {
                 CompletableFuture.anyOf(entered, result).get(10, TimeUnit.SECONDS);
-                assertTrue(entered.isDone(), "Provisioning did not reach extraction");
+                assertThat(entered.isDone())
+                        .as("Provisioning did not reach extraction")
+                        .isTrue();
             } else {
-                assertEquals(expected, result.get(10, TimeUnit.SECONDS));
-                assertFalse(entered.isDone(), "A cache hit must not extract the archive");
+                assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(expected);
+                assertThat(entered.isDone())
+                        .as("A cache hit must not extract the archive")
+                        .isFalse();
             }
         }
 
         private void commit() throws Exception {
             resume.countDown();
-            assertEquals(expected, result.get(10, TimeUnit.SECONDS));
+            assertThat(result.get(10, TimeUnit.SECONDS)).isEqualTo(expected);
         }
 
         private void interrupt() throws Exception {
@@ -224,7 +224,7 @@ class ConcurrentProvisioningConformanceTest {
             } catch (ExecutionException failure) {
                 var cause = failure.getCause();
                 while (cause != null && !(cause instanceof InterruptedIOException)) cause = cause.getCause();
-                assertNotNull(cause, failure::toString);
+                assertThat(cause).as(failure::toString).isNotNull();
             }
         }
 
@@ -233,7 +233,7 @@ class ConcurrentProvisioningConformanceTest {
             resume.countDown();
             if (thread.isAlive()) thread.interrupt();
             thread.join(10_000);
-            assertFalse(thread.isAlive(), "Provisioning thread did not stop");
+            assertThat(thread.isAlive()).as("Provisioning thread did not stop").isFalse();
         }
     }
 }

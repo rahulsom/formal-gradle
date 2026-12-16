@@ -1,8 +1,7 @@
 package com.github.rahulsom.formal;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -29,33 +28,33 @@ class AlliumDistributionTest {
     })
     void selectsTheReleaseArchiveAndExecutable(String os, String architecture, String archive, String executable) {
         var distribution = AlliumDistribution.forPlatform(os, architecture);
-        assertEquals("allium-" + archive, distribution.fileName());
-        assertEquals(executable, distribution.executable());
+        assertThat(distribution.fileName()).isEqualTo("allium-" + archive);
+        assertThat(distribution.executable()).isEqualTo(executable);
     }
 
     @Test
     void usesTheSelectedVersionAndHostClassifierInTheDependency() {
-        assertEquals("org.juxt:allium:3.9.0:aarch64-apple-darwin@tar.gz", DISTRIBUTION.dependencyNotation("3.9.0"));
-        assertEquals(
-                "org.juxt:allium:3.9.0:x86_64-pc-windows-msvc@zip",
-                AlliumDistribution.forPlatform("Windows 11", "amd64").dependencyNotation("3.9.0"));
+        assertThat(DISTRIBUTION.dependencyNotation("3.9.0"))
+                .isEqualTo("org.juxt:allium:3.9.0:aarch64-apple-darwin@tar.gz");
+        assertThat(AlliumDistribution.forPlatform("Windows 11", "amd64").dependencyNotation("3.9.0"))
+                .isEqualTo("org.juxt:allium:3.9.0:x86_64-pc-windows-msvc@zip");
     }
 
     @ParameterizedTest
     @CsvSource({"Windows 11, arm64", "Linux, riscv64", "FreeBSD, x86_64"})
     void reportsUnsupportedPlatforms(String os, String architecture) {
-        var error = assertThrows(GradleException.class, () -> AlliumDistribution.forPlatform(os, architecture));
-        assertTrue(error.getMessage().contains(os + " " + architecture));
-        assertTrue(error.getMessage().contains("allium.commandLine"));
+        var error = catchThrowable(() -> AlliumDistribution.forPlatform(os, architecture));
+        assertThat(error).isInstanceOf(GradleException.class);
+        assertThat(error.getMessage()).contains(os + " " + architecture);
+        assertThat(error.getMessage()).contains("allium.commandLine");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"https://mirror.example/artifacts", "https://mirror.example/artifacts/"})
     void appendsTheVersionAndArchiveToTheBaseUrl(String baseUrl) {
-        assertEquals(
-                URI.create("https://mirror.example/artifacts/v" + AlliumDistribution.VERSION
-                        + "/allium-aarch64-apple-darwin.tar.gz"),
-                DISTRIBUTION.downloadUri(baseUrl, AlliumDistribution.VERSION));
+        assertThat(DISTRIBUTION.downloadUri(baseUrl, AlliumDistribution.VERSION))
+                .isEqualTo(URI.create("https://mirror.example/artifacts/v" + AlliumDistribution.VERSION
+                        + "/allium-aarch64-apple-darwin.tar.gz"));
     }
 
     @ParameterizedTest
@@ -68,9 +67,9 @@ class AlliumDistributionTest {
                 "https://mirror.example/allium#release"
             })
     void rejectsInvalidMirrorUrls(String baseUrl) {
-        var error = assertThrows(
-                GradleException.class, () -> DISTRIBUTION.downloadUri(baseUrl, AlliumDistribution.VERSION));
-        assertTrue(error.getMessage().contains("allium.downloadBaseUrl"));
+        var error = catchThrowable(() -> DISTRIBUTION.downloadUri(baseUrl, AlliumDistribution.VERSION));
+        assertThat(error).isInstanceOf(GradleException.class);
+        assertThat(error.getMessage()).contains("allium.downloadBaseUrl");
     }
 
     @Test
@@ -82,7 +81,8 @@ class AlliumDistributionTest {
                 {"name": "allium-aarch64-apple-darwin.tar.gz", "digest": "sha256:%s"}
             ]}
             """.formatted("ef".repeat(32), "AB".repeat(32));
-        assertEquals("ab".repeat(32), DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
+        assertThat(DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE))
+                .isEqualTo("ab".repeat(32));
     }
 
     @Test
@@ -94,9 +94,9 @@ class AlliumDistributionTest {
                 {"name": "allium-other.tar.gz", "digest": "sha256:%s"}
             ]}
             """.formatted("ab".repeat(32));
-        var error = assertThrows(
-                IOException.class, () -> DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
-        assertTrue(error.getMessage().contains("No SHA-256 digest for " + DISTRIBUTION.fileName()));
+        var error = catchThrowable(() -> DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
+        assertThat(error).isInstanceOf(IOException.class);
+        assertThat(error.getMessage()).contains("No SHA-256 digest for " + DISTRIBUTION.fileName());
     }
 
     @Test
@@ -105,8 +105,8 @@ class AlliumDistributionTest {
         String metadata = """
             {"assets": [{"name": "allium-aarch64-apple-darwin.tar.gz", "digest": "sha256:not-a-hash"}]}
             """;
-        var error = assertThrows(
-                IOException.class, () -> DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
-        assertTrue(error.getMessage().contains("Invalid SHA-256 checksum"));
+        var error = catchThrowable(() -> DISTRIBUTION.checksumFromGitHubRelease(new StringReader(metadata), RELEASE));
+        assertThat(error).isInstanceOf(IOException.class);
+        assertThat(error.getMessage()).contains("Invalid SHA-256 checksum");
     }
 }
