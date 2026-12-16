@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,6 +63,36 @@ class StateBindingsTest {
             """);
         var inferred = BindingInference.infer(StateBindings.Format.TLC, model, null);
         assertEquals(Map.of("ready", "boolean", "count", "int"), inferred);
+    }
+
+    @Test
+    void ignoresLogicalOperatorsInsideTlcStringLiterals() throws Exception {
+        var model = Files.writeString(directory.resolve("Stock.tla"), """
+            ---- MODULE Stock ----
+            EXTENDS Naturals
+            VARIABLES phase, count
+            TypeOK == phase \\in {"a=>b", "a<=>b", "a/\\\\b", "a\\\\/b", "a\\\"=>b"}
+                      /\\ count \\in Nat
+            ====
+            """);
+        assertEquals(
+                Map.of("phase", "string", "count", "int"),
+                BindingInference.infer(StateBindings.Format.TLC, model, null));
+    }
+
+    @Test
+    void leavesTypesUnresolvedForAnActualTlcDisjunction() throws Exception {
+        var model = Files.writeString(directory.resolve("Stock.tla"), """
+            ---- MODULE Stock ----
+            EXTENDS Naturals
+            VARIABLES phase, count
+            TypeOK == phase \\in {"a"} \\/ count \\in Nat
+            ====
+            """);
+        var inferred = BindingInference.infer(StateBindings.Format.TLC, model, null);
+        assertEquals(Set.of("phase", "count"), inferred.keySet());
+        assertNull(inferred.get("phase"));
+        assertNull(inferred.get("count"));
     }
 
     @Test

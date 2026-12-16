@@ -4,6 +4,7 @@ import io.github.rahulsom.formal.support.AlliumTable;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +19,9 @@ final class BindingInference {
     private static final Pattern TLC_DEFINITION = Pattern.compile("(?m)^(" + IDENTIFIER + ")[^\\r\\n=]*==");
     private static final Pattern TLC_MEMBERSHIP =
             Pattern.compile("(" + IDENTIFIER + ")\\s+" + Pattern.quote("\\in") + "\\s+(.+)", Pattern.DOTALL);
+    private static final String TLC_CONJUNCTION = "/\\";
+    private static final Pattern TLC_LOGICAL_OPERATOR =
+            Pattern.compile(STRING + "|(" + Pattern.quote(TLC_CONJUNCTION) + "|" + Pattern.quote("\\/") + "|<=>|=>)");
     private static final Pattern ALLOY_CALLABLE = Pattern.compile("(?m)(?<![\\w$])(?:(pred)\\s+(" + IDENTIFIER + ")|"
             + "(fun)\\s+(" + IDENTIFIER + "))\\s*(?:\\[[^]]*])?\\s*(?::\\s*([^{}]+))?\\{");
     private static final Pattern ALLIUM_ENUM = Pattern.compile("(?m)^\\h*enum\\h+(" + IDENTIFIER + ")\\s*\\{");
@@ -65,11 +69,21 @@ final class BindingInference {
         }
         boolean projected = definitions.containsKey("BindingTypeOK");
         String typeOK = definitions.get(projected ? "BindingTypeOK" : "TypeOK");
-        if (typeOK == null || typeOK.contains("\\/") || typeOK.contains("=>") || typeOK.contains("<=>")) {
+        if (typeOK == null) {
             return fields;
         }
-        // Infer only an ordinary conjunction of direct memberships.
-        String[] clauses = typeOK.split(Pattern.quote("/\\"), -1);
+        // Match complete string literals before looking for logical operators.
+        var clauses = new ArrayList<String>();
+        var tokens = TLC_LOGICAL_OPERATOR.matcher(typeOK);
+        int clauseStart = 0;
+        while (tokens.find()) {
+            String logicalOperator = tokens.group(1);
+            if (logicalOperator == null) continue;
+            if (!logicalOperator.equals(TLC_CONJUNCTION)) return fields;
+            clauses.add(typeOK.substring(clauseStart, tokens.start()));
+            clauseStart = tokens.end();
+        }
+        clauses.add(typeOK.substring(clauseStart));
         var inferred = projected ? new LinkedHashMap<String, String>() : new LinkedHashMap<>(fields);
         for (var clause : clauses) {
             if (clause.isBlank()) continue;
