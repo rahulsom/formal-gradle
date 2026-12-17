@@ -62,6 +62,11 @@ Valid launcher bytes with missing executable permissions can be repaired without
 The receipt detects accidental cache damage; it is not an independent trust anchor against an actor who can replace both files.
 Formal checks remain bounded by the model domains, and the Alloy/Allium comparison checks finite snapshots rather than general temporal equivalence.
 
+The Allium report model covers 320 combinations of process status, report shape, diagnostic severity, and analysis findings.
+Its exported decisions are checked against `AlliumCli.readReport`, including warnings, mixed warning/error lists, case-insensitive errors, malformed JSON, duplicate fields, and invalid diagnostic or finding containers.
+Four counterexample configurations independently remove the exit-status, schema, diagnostic, and finding guards to confirm that each safety invariant detects the corresponding fault.
+This is a bounded abstraction of report acceptance; it does not model process execution or the complete JSON grammar.
+
 === Publishing
 
 Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A successful build on `main` deploys

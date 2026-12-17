@@ -75,13 +75,15 @@ tasks.processResources {
 
 // Compile the conformance tests against the current generator's bindings.
 val outcomeModelDirectory = rootProject.layout.projectDirectory.dir("src/main/tlaplus")
-val outcomeBinding = outcomeModelDirectory.file("TlcOutcome.bindings")
-val generatedOutcome = layout.buildDirectory.dir("generated/sources/tlc-outcome/integrationTest/java")
+val outcomeModels = listOf("TlcOutcome", "AlliumOutcome")
+val generatedOutcome = layout.buildDirectory.dir("generated/sources/outcome/integrationTest/java")
 val generateOutcomeBinding = tasks.register<JavaExec>("generateOutcomeBinding") {
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("com.github.rahulsom.formal.StateBindings")
-    args(outcomeModelDirectory.asFile, generatedOutcome.get().asFile, outcomeBinding.asFile.name)
-    inputs.files(outcomeBinding, outcomeModelDirectory.file("TlcOutcome.tla")).withPathSensitivity(PathSensitivity.RELATIVE)
+    args(outcomeModelDirectory.asFile, generatedOutcome.get().asFile)
+    args(outcomeModels.map { "$it.bindings" })
+    inputs.files(outcomeModels.flatMap { listOf(outcomeModelDirectory.file("$it.bindings"), outcomeModelDirectory.file("$it.tla")) })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(generatedOutcome)
 }
 
