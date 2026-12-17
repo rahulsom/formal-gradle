@@ -1,6 +1,15 @@
 package com.github.rahulsom.formal;
 
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
+import com.palantir.javapoet.JavaFile;
+import com.palantir.javapoet.MethodSpec;
+import com.palantir.javapoet.ParameterizedTypeName;
+import com.palantir.javapoet.TypeName;
+import com.palantir.javapoet.TypeSpec;
 import io.github.rahulsom.formal.support.AlliumTable;
+import io.github.rahulsom.formal.support.StateTable;
+import io.github.rahulsom.formal.support.TlcStates;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -9,29 +18,31 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
+import javax.lang.model.element.Modifier;
 
 final class StateBindings {
     enum Format {
-        TLC(".tla", "TlcStates"),
-        ALLOY(".als", "StateTable"),
-        ALLIUM(".allium", "StateTable");
+        TLC(".tla", TlcStates.class),
+        ALLOY(".als", StateTable.class),
+        ALLIUM(".allium", StateTable.class);
 
         final String extension;
-        final String reader;
+        final Class<?> reader;
 
-        Format(String extension, String reader) {
+        Format(String extension, Class<?> reader) {
             this.extension = extension;
             this.reader = reader;
         }
 
-        String streamArguments(String modelPath) {
+        CodeBlock streamArguments(String modelPath) {
             return this == TLC
-                    ? quote(modelPath)
-                    : quote(name().toLowerCase(java.util.Locale.ROOT)) + ", " + quote(modelPath);
+                    ? CodeBlock.of("$S", modelPath)
+                    : CodeBlock.of("$S, $S", name().toLowerCase(Locale.ROOT), modelPath);
         }
     }
 
@@ -199,11 +210,11 @@ final class StateBindings {
             if (tokens.length == 2) {
                 fields.add(
                         switch (tokens[1]) {
-                            case "int" -> new Field(field, "int", "integer", null);
-                            case "boolean" -> new Field(field, "boolean", "bool", null);
-                            case "string" -> new Field(field, "String", "text", null);
-                            case "int[]" -> new Field(field, "List<Integer>", "integers", null);
-                            case "string[]" -> new Field(field, "List<String>", "strings", null);
+                            case "int" -> new Field(field, TypeName.INT, "integer", null);
+                            case "boolean" -> new Field(field, TypeName.BOOLEAN, "bool", null);
+                            case "string" -> new Field(field, ClassName.get(String.class), "text", null);
+                            case "int[]" -> new Field(field, listOf(ClassName.get(Integer.class)), "integers", null);
+                            case "string[]" -> new Field(field, listOf(ClassName.get(String.class)), "strings", null);
                             default -> throw invalid(schema, "Unknown field type " + tokens[1]);
                         });
             } else if (tokens.length >= 4 && Set.of("enum", "enum[]").contains(tokens[1])) {
@@ -223,13 +234,11 @@ final class StateBindings {
                         throw invalid(schema, "Duplicate enum mapping " + tokens[i]);
                     }
                 }
-                var type = new EnumType(enumName, values);
+                var enumClass = ClassName.get(packageName, className, enumName);
+                var type = new EnumType(enumClass, values);
                 boolean tuple = tokens[1].equals("enum[]");
                 fields.add(new Field(
-                        field,
-                        tuple ? "List<" + enumName + ">" : enumName,
-                        tuple ? "mappedStrings" : "mappedText",
-                        type));
+                        field, tuple ? listOf(enumClass) : enumClass, tuple ? "mappedStrings" : "mappedText", type));
             } else {
                 throw invalid(schema, "Expected '<variable> <type>' or an enum mapping");
             }
@@ -238,8 +247,10 @@ final class StateBindings {
             throw invalid(schema, "Expected at least one field");
         }
         for (var field : fields) {
-            if (field.enumType() != null && names.contains(field.enumType().name())) {
-                throw invalid(schema, "Field " + field.enumType().name() + " conflicts with a binding enum");
+            if (field.enumType() != null
+                    && names.contains(field.enumType().type().simpleName())) {
+                throw invalid(
+                        schema, "Field " + field.enumType().type().simpleName() + " conflicts with a binding enum");
             }
         }
         return new Binding(packageName, fields);
@@ -257,86 +268,87 @@ final class StateBindings {
         return new IllegalArgumentException(schema + ": " + message);
     }
 
-    private static String quote(String value) {
-        return "\""
-                + value.replace("\\", "\\\\")
-                        .replace("\"", "\\\"")
-                        .replace("\n", "\\n")
-                        .replace("\r", "\\r")
-                        .replace("\t", "\\t")
-                + "\"";
+    private static ParameterizedTypeName listOf(TypeName element) {
+        return ParameterizedTypeName.get(ClassName.get(List.class), element);
     }
 
-    private record EnumType(String name, Map<String, String> values) {
-        String javaSource() {
+    private record EnumType(ClassName type, Map<String, String> values) {
+        TypeSpec spec() {
             String parameter = "value";
             while (values.containsKey(parameter)) {
                 parameter = "_" + parameter;
             }
-            var arms = values.entrySet().stream()
-                    .map(entry -> "                case " + quote(entry.getValue()) + " -> " + entry.getKey() + ";")
-                    .collect(Collectors.joining("\n"));
-            return """
-                        public enum %s {
-                            %s;
-
-                            private static %s fromExport(String %s) {
-                                return switch (%s) {
-                    %s
-                                    default -> throw new java.lang.IllegalArgumentException("Unknown %s value: " + %s);
-                                };
-                            }
-                        }
-                    """.formatted(
-                    name, String.join(", ", values.keySet()), name, parameter, parameter, arms, name, parameter);
+            var body =
+                    CodeBlock.builder().add("return switch ($N) {\n", parameter).indent();
+            var spec = TypeSpec.enumBuilder(type).addModifiers(Modifier.PUBLIC);
+            for (var entry : values.entrySet()) {
+                spec.addEnumConstant(entry.getKey());
+                body.addStatement("case $S -> $N", entry.getValue(), entry.getKey());
+            }
+            body.addStatement(
+                            "default -> throw new $T($S + $N)",
+                            IllegalArgumentException.class,
+                            "Unknown " + type.simpleName() + " value: ",
+                            parameter)
+                    .unindent()
+                    .add("};\n");
+            return spec.addMethod(MethodSpec.methodBuilder("fromExport")
+                            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+                            .returns(type)
+                            .addParameter(String.class, parameter)
+                            .addCode(body.build())
+                            .build())
+                    .build();
         }
     }
 
-    private record Field(String name, String javaType, String reader, EnumType enumType) {
-        String decode() {
-            return "state." + reader + "(" + quote(name)
-                    + (enumType == null ? "" : ", " + enumType.name() + "::fromExport") + ")";
+    private record Field(String name, TypeName javaType, String reader, EnumType enumType) {
+        CodeBlock decode() {
+            return enumType == null
+                    ? CodeBlock.of("state.$N($S)", reader, name)
+                    : CodeBlock.of("state.$N($S, $T::fromExport)", reader, name, enumType.type());
         }
     }
 
     private record Binding(String packageName, List<Field> fields) {
         String javaSource(Format format, String name, String modulePath) {
-            var components = fields.stream()
-                    .map(field -> field.javaType() + " " + field.name())
-                    .collect(Collectors.joining(", "));
-            var required = fields.stream().map(field -> quote(field.name())).collect(Collectors.joining(", "));
-            var conversions = fields.stream().map(Field::decode).collect(Collectors.joining(",\n                "));
-            var enums = fields.stream()
-                    .map(Field::enumType)
-                    .filter(java.util.Objects::nonNull)
-                    .map(EnumType::javaSource)
-                    .collect(Collectors.joining("\n"));
-            return """
-                    // Generated from verifier sources.
-                    package %s;
+            var record = ClassName.get(packageName, name);
+            var constructor = MethodSpec.constructorBuilder();
+            var spec = TypeSpec.recordBuilder(record).addModifiers(Modifier.PUBLIC);
+            for (var field : fields) {
+                constructor.addParameter(field.javaType(), field.name());
+                if (field.enumType() != null) {
+                    spec.addType(field.enumType().spec());
+                }
+            }
+            spec.recordConstructor(constructor.build()).addMethod(stream(format, record, modulePath));
+            var file = JavaFile.builder(packageName, spec.build())
+                    .skipJavaLangImports(true)
+                    .indent("    ")
+                    .build();
+            // Keep a blank line between the file header and package for Checkstyle.
+            return "// Generated from verifier sources.\n\n" + file;
+        }
 
-                    import io.github.rahulsom.formal.support.%s;
-                    import java.util.List;
-                    import java.util.stream.Stream;
-
-                    public record %s(%s) {
-                        public static Stream<%s> stream() {
-                            return %s.stream(%s, List.of(%s), state -> new %s(
-                                    %s));
-                        }
-                    %s}
-                    """.formatted(
-                            packageName,
-                            format.reader,
-                            name,
-                            components,
-                            name,
+        private MethodSpec stream(Format format, ClassName record, String modulePath) {
+            var required = CodeBlock.join(
+                    fields.stream()
+                            .map(field -> CodeBlock.of("$S", field.name()))
+                            .toList(),
+                    ", ");
+            var conversions = CodeBlock.join(fields.stream().map(Field::decode).toList(), ",\n");
+            return MethodSpec.methodBuilder("stream")
+                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                    .returns(ParameterizedTypeName.get(ClassName.get(Stream.class), record))
+                    .addStatement(
+                            "return $T.stream($L, $T.of($L), state -> new $T(\n$>$L$<))",
                             format.reader,
                             format.streamArguments(modulePath),
+                            List.class,
                             required,
-                            name,
-                            conversions,
-                            enums);
+                            record,
+                            conversions)
+                    .build();
         }
     }
 }
