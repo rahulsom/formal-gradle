@@ -38,6 +38,7 @@ final class SelfVerification {
                     tlaplus {
                         repository()
                         exportStates.set(true)
+                        exportCounterexamples.set(true)
                     }
                     """);
                 GradleRunner.create()

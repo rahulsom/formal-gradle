@@ -129,6 +129,9 @@ abstract class VerificationPlugin implements Plugin<Project> {
             task.getJvmArguments().set(extension.getJvmArguments());
             task.getArguments().set(extension.getArguments());
             task.getExportStates().set(extension.getExportStates());
+            if (extension instanceof TlaPlusExtension tlaplus) {
+                task.getExportCounterexamples().set(tlaplus.getExportCounterexamples());
+            }
             task.getRequireExpectations().set(extension.getRequireExpectations());
             task.getExportDirectory().set(extension.getExportDirectory());
             // Included modules, export plans, and nested configurations affect verification too.
@@ -149,7 +152,11 @@ abstract class VerificationPlugin implements Plugin<Project> {
                 .getAsFileTree()
                 .matching(patterns -> patterns.include("**/*.dump", "**/*.tsv"));
         var generated = project.files(exportFiles).builtBy(verify);
-        var enabled = extension.getExportStates();
+        var enabled = extension instanceof TlaPlusExtension tlaplus
+                ? extension
+                        .getExportStates()
+                        .zip(tlaplus.getExportCounterexamples(), (states, traces) -> states || traces)
+                : extension.getExportStates();
         // Gradle 8 needs file collections on both branches to restore this provider from its configuration cache.
         var noExports = project.files();
         var testInputs = enabled.map(exports -> exports ? generated : noExports);

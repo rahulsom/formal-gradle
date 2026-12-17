@@ -344,6 +344,25 @@ These defaults are independent of the consumer model and can be overridden.
 Other tool versions use a configured `toolSha256` when supplied; the default-release digest is never applied to a different version.
 An explicitly configured checksum pin is retained when changing the tool version.
 
+Set `tlaplus { exportCounterexamples.set(true) }` to export the ordered witnesses for selected expected counterexamples.
+This works with the built-in TLC launcher and can be enabled independently of `exportStates`.
+For example, `inventory/Stock/Unlocked.counterexample.cfg` produces
+`build/formal/tlaplus/inventory/Stock/Unlocked.counterexample.dump` after successful verification.
+Use full TLC traces for these exports. Counterexample exports require breadth-first checking, full state traces, and a configuration without `ALIAS`.
+The `-continue`, `-dfid`, `-difftrace`, `-terse`, and `-view` arguments are incompatible.
+
+Read the witness through the binding generated for the associated model.
+
+[source,java]
+----
+try (var trace = StockState.counterexample("inventory/Stock/Unlocked.counterexample.cfg")) {
+    var witness = trace.toList();
+}
+----
+
+Witnesses preserve every state from the initial state to the violation, including repeated projected values.
+Without a generated binding, use `TlcStates.streamCounterexample(configuration, requiredVariables, binding)`.
+
 === Alloy command expectations and exports
 
 [source,kotlin]

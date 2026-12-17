@@ -335,11 +335,12 @@ final class StateBindings {
             spec.recordConstructor(constructor.build()).addMethod(stream(format, record, modulePath));
             if (format == Format.TLC) {
                 spec.addMethod(MethodSpec.methodBuilder("bindState")
-                        .addModifiers(Modifier.STATIC)
-                        .returns(record)
-                        .addParameter(TlcState.class, "state")
-                        .addStatement("return $L", construct(record))
-                        .build());
+                                .addModifiers(Modifier.STATIC)
+                                .returns(record)
+                                .addParameter(TlcState.class, "state")
+                                .addStatement("return $L", construct(record))
+                                .build())
+                        .addMethod(counterexample(record));
             }
             return javaFile(spec.build());
         }
@@ -390,6 +391,19 @@ final class StateBindings {
                             List.class,
                             requiredVariables(),
                             binding)
+                    .build();
+        }
+
+        private MethodSpec counterexample(ClassName record) {
+            return MethodSpec.methodBuilder("counterexample")
+                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                    .returns(streamType(record))
+                    .addParameter(String.class, "configuration")
+                    .addStatement(
+                            "return $T.streamCounterexample(configuration, $T.of($L), state -> bindState(state))",
+                            TlcStates.class,
+                            List.class,
+                            requiredVariables())
                     .build();
         }
 

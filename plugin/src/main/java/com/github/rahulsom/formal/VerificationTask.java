@@ -68,6 +68,7 @@ public abstract class VerificationTask extends DefaultTask {
         getJvmArguments().convention(List.of("-Xmx512m"));
         getArguments().convention(List.of());
         getExportStates().convention(false);
+        getExportCounterexamples().convention(false);
         getRequireExpectations().convention(false);
         getAlliumCommands().convention(List.of("check"));
         try {
@@ -114,6 +115,14 @@ public abstract class VerificationTask extends DefaultTask {
      */
     @Input
     public abstract Property<Boolean> getExportStates();
+
+    /**
+     * Whether to export the ordered witness from each expected TLC counterexample.
+     *
+     * @return whether to export expected counterexamples
+     */
+    @Input
+    public abstract Property<Boolean> getExportCounterexamples();
 
     /**
      * Whether every Alloy command must declare an expectation.
@@ -289,7 +298,11 @@ public abstract class VerificationTask extends DefaultTask {
     @TaskAction
     public void verify() throws IOException {
         var managed = getCommandLine().get().isEmpty();
-        var exporting = managed && getExportStates().get();
+        if (getExportCounterexamples().get() && (!managed || getTool().get() != Tool.TLC)) {
+            throw new GradleException("Counterexample exports require the built-in TLC launcher");
+        }
+        var exporting = managed
+                && (getExportStates().get() || getExportCounterexamples().get());
         var exportDirectory = managed ? getExportDirectory().getOrNull() : null;
         var exports =
                 exportDirectory == null ? null : exportDirectory.getAsFile().toPath();
@@ -455,8 +468,20 @@ public abstract class VerificationTask extends DefaultTask {
 
         if (getCommandLine().get().isEmpty() && tool == Tool.TLC) {
             var scenario = TlcScenario.from(specification);
+            boolean exportTrace = getExportCounterexamples().get()
+                    && !scenario.expectedViolation().isEmpty();
             var command = new ArrayList<>(launcher);
-            command.addAll(getArguments().get());
+            var arguments = getArguments().get();
+            if (exportTrace) {
+                scenario.requireUnaliasedTrace();
+                for (var option : List.of("-continue", "-dfid", "-difftrace", "-terse", "-view")) {
+                    if (arguments.contains(option)) {
+                        throw new GradleException("TLC counterexample exports require full traces without " + option);
+                    }
+                }
+                if (!arguments.contains("-tool")) command.add("-tool");
+            }
+            command.addAll(arguments);
             if (disableTraceFiles) command.addAll(List.of("-noGenerateSpecTE", "-noGenerateSpecTEBin"));
             command.addAll(
                     List.of("-metadir", report.resolve("states").toString(), "-config", specification.toString()));
@@ -472,7 +497,15 @@ public abstract class VerificationTask extends DefaultTask {
             }
             command.add(scenario.module().getFileName().toString());
             var status = execute(command, scenario.module().getParent(), log);
-            return scenario.accepts(status, Files.readString(log)) ? 0 : 1;
+            var output = Files.readString(log);
+            if (!scenario.accepts(status, output)) return 1;
+            if (exportTrace) {
+                var relative = getSourceDirectory().get().getAsFile().toPath().relativize(specification);
+                var trace = TlcStates.counterexamplePath(exportRoot, relative);
+                Files.createDirectories(trace.getParent());
+                Files.writeString(trace, TlcCounterexample.dump(output, scenario.expectedViolation()));
+            }
+            return 0;
         }
 
         if (getCommandLine().get().isEmpty()
