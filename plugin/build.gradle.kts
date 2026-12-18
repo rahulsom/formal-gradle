@@ -15,7 +15,7 @@ repositories {
 
 dependencies {
     implementation(project(":formal-verification-support"))
-    implementation("com.palantir.javapoet:javapoet:0.23.0")
+    implementation("com.palantir.javapoet:javapoet:0.24.0")
     compileOnly("org.alloytools:org.alloytools.alloy.dist:6.2.0")
     testImplementation("org.alloytools:org.alloytools.alloy.dist:6.2.0")
 }
