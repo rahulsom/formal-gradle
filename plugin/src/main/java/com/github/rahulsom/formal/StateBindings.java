@@ -9,6 +9,7 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 import io.github.rahulsom.formal.support.AlliumTable;
 import io.github.rahulsom.formal.support.StateTable;
+import io.github.rahulsom.formal.support.TlcState;
 import io.github.rahulsom.formal.support.TlcStates;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Modifier;
@@ -103,9 +105,11 @@ final class StateBindings {
                 validateColumns(format, schema, binding, plan);
             }
             var modulePath = sibling(relative, format.extension).toString().replace(java.io.File.separatorChar, '/');
-            var target = output.resolve(binding.packageName().replace('.', '/')).resolve(name + ".java");
-            if (sources.putIfAbsent(target, binding.javaSource(format, name, modulePath)) != null) {
-                throw invalid(schema, "Duplicate generated type " + binding.packageName() + "." + name);
+            var directory = output.resolve(binding.packageName().replace('.', '/'));
+            addSource(sources, directory, schema, name, binding.javaSource(format, name, modulePath));
+            if (format == Format.TLC) {
+                var cases = module + "Cases";
+                addSource(sources, directory, schema, cases, binding.casesSource(name, cases, modulePath));
             }
         }
         if (Files.exists(output)) {
@@ -119,6 +123,13 @@ final class StateBindings {
         for (var entry : sources.entrySet()) {
             Files.createDirectories(entry.getKey().getParent());
             Files.writeString(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private static void addSource(
+            Map<Path, String> sources, Path directory, Path schema, String name, String contents) {
+        if (sources.putIfAbsent(directory.resolve(name + ".java"), contents) != null) {
+            throw invalid(schema, "Duplicate generated type " + directory.resolve(name));
         }
     }
 
@@ -322,7 +333,42 @@ final class StateBindings {
                 }
             }
             spec.recordConstructor(constructor.build()).addMethod(stream(format, record, modulePath));
-            var file = JavaFile.builder(packageName, spec.build())
+            if (format == Format.TLC) {
+                spec.addMethod(MethodSpec.methodBuilder("bindState")
+                        .addModifiers(Modifier.STATIC)
+                        .returns(record)
+                        .addParameter(TlcState.class, "state")
+                        .addStatement("return $L", construct(record))
+                        .build());
+            }
+            return javaFile(spec.build());
+        }
+
+        String casesSource(String stateName, String name, String modulePath) {
+            var record = ClassName.get(packageName, stateName);
+            var returns = streamType(record);
+            var spec = TypeSpec.classBuilder(name)
+                    .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
+                    .addMethod(MethodSpec.constructorBuilder()
+                            .addModifiers(Modifier.PRIVATE)
+                            .build())
+                    .addMethod(MethodSpec.methodBuilder("matching")
+                            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                            .returns(returns)
+                            .addParameter(ParameterizedTypeName.get(Predicate.class, TlcState.class), "filter")
+                            .addStatement(
+                                    "return $T.streamWhere($S, $T.of($L), filter, $T::bindState)",
+                                    TlcStates.class,
+                                    modulePath,
+                                    List.class,
+                                    requiredVariables(),
+                                    record)
+                            .build());
+            return javaFile(spec.build());
+        }
+
+        private String javaFile(TypeSpec spec) {
+            var file = JavaFile.builder(packageName, spec)
                     .skipJavaLangImports(true)
                     .indent("    ")
                     .build();
@@ -331,24 +377,37 @@ final class StateBindings {
         }
 
         private MethodSpec stream(Format format, ClassName record, String modulePath) {
-            var required = CodeBlock.join(
+            var binding = format == Format.TLC
+                    ? CodeBlock.of("state -> bindState(state)")
+                    : CodeBlock.of("state -> $L", construct(record));
+            return MethodSpec.methodBuilder("stream")
+                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                    .returns(streamType(record))
+                    .addStatement(
+                            "return $T.stream($L, $T.of($L), $L)",
+                            format.reader,
+                            format.streamArguments(modulePath),
+                            List.class,
+                            requiredVariables(),
+                            binding)
+                    .build();
+        }
+
+        private ParameterizedTypeName streamType(ClassName record) {
+            return ParameterizedTypeName.get(ClassName.get(Stream.class), record);
+        }
+
+        private CodeBlock requiredVariables() {
+            return CodeBlock.join(
                     fields.stream()
                             .map(field -> CodeBlock.of("$S", field.name()))
                             .toList(),
                     ", ");
+        }
+
+        private CodeBlock construct(ClassName record) {
             var conversions = CodeBlock.join(fields.stream().map(Field::decode).toList(), ",\n");
-            return MethodSpec.methodBuilder("stream")
-                    .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-                    .returns(ParameterizedTypeName.get(ClassName.get(Stream.class), record))
-                    .addStatement(
-                            "return $T.stream($L, $T.of($L), state -> new $T(\n$>$L$<))",
-                            format.reader,
-                            format.streamArguments(modulePath),
-                            List.class,
-                            required,
-                            record,
-                            conversions)
-                    .build();
+            return CodeBlock.of("new $T(\n$>$L$<)", record, conversions);
         }
     }
 }

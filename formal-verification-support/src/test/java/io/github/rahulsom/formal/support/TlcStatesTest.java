@@ -105,6 +105,22 @@ class TlcStatesTest {
     }
 
     @Test
+    void filtersBeforeDecodingBindingFields() throws Exception {
+        var dump = Files.writeString(directory.resolve("filtered.dump"), """
+                State 1:
+                /\\ selected = FALSE
+                /\\ count = "not an integer"
+                State 2:
+                /\\ selected = TRUE
+                /\\ count = 7
+                """);
+        try (var states = TlcStates.streamWhere(
+                dump, List.of("selected", "count"), state -> state.bool("selected"), state -> state.integer("count"))) {
+            assertThat(states.toList()).containsExactly(7);
+        }
+    }
+
+    @Test
     void resolvesNestedModuleExportsAndRejectsTraversal() {
         assertThat(TlcStates.dumpPath(directory, Path.of("inventory/Stock.tla")))
                 .isEqualTo(directory.resolve("inventory/Stock.states.dump"));

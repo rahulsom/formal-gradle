@@ -48,16 +48,35 @@ class StateBindingsTest {
     }
 
     @Test
+    void generatesCaseSelectionWithoutAssigningMeaningToRecordFields() throws Exception {
+        var record = generate("done boolean");
+        var companion = record.resolveSibling("StockCases.java");
+        assertThat(Files.readString(record)).contains("record StockState(boolean done)");
+        assertThat(Files.readString(companion)).contains(" matching(").doesNotContain(" all()", " done()");
+    }
+
+    @Test
     void compilesEnumMappingsWithNamesThatCouldShadowGeneratedCode() throws Exception {
         var source = generate("phase enum IllegalArgumentException value=ready _value=waiting");
+        assertCompiles(source);
+    }
+
+    @Test
+    void compilesAComponentNamedAfterTheGeneratedRecord() throws Exception {
+        var source = generate("StockState int");
+        assertCompiles(source, source.resolveSibling("StockCases.java"));
+    }
+
+    private void assertCompiles(Path... sources) throws Exception {
         var classpath = Path.of(TlcStates.class
                 .getProtectionDomain()
                 .getCodeSource()
                 .getLocation()
                 .toURI());
         var compiler = ToolProvider.getSystemJavaCompiler();
-        assertThat(compiler.run(
-                        null, null, null, "--release", "17", "-classpath", classpath.toString(), source.toString()))
+        var arguments = new java.util.ArrayList<>(List.of("--release", "17", "-classpath", classpath.toString()));
+        for (var source : sources) arguments.add(source.toString());
+        assertThat(compiler.run(null, null, null, arguments.toArray(String[]::new)))
                 .isEqualTo(0);
     }
 
