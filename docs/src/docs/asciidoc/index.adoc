@@ -256,6 +256,22 @@ try (var states = StockState.stream()) {
 }
 ----
 
+Use `StockState.stream()` to read every state. The generated TLC companion, such as `StockCases`, provides
+`matching(...)` to filter on raw TLC variables, including variables the record omits.
+For example, if your model uses a Boolean `done` flag, select it explicitly and use `distinct()` to keep one copy of each record.
+
+[source,java]
+----
+try (var cases = StockCases.matching(state -> state.bool("done")).distinct()) {
+    var completed = cases.toList();
+}
+try (var cases = StockCases.matching(state -> state.integer("noise") == 2)) {
+    var selected = cases.toList();
+}
+----
+
+The companion uses the standard TLC state dump produced by `exportStates`.
+
 The reader resolves `inventory/Stock.states.dump` for TLC or `inventory/Stock.states.tsv` for
 Allium and Alloy under the configured export directory. It checks the declared variables or columns
 and decodes their types as rows are consumed. Custom bindings can call

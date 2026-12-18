@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -126,14 +128,38 @@ public final class TlcStates {
      * @return a sequential stream in dump order
      */
     public static <T> Stream<T> stream(Path path, List<String> requiredVariables, Function<TlcState, T> binding) {
+        return streamWhere(path, requiredVariables, state -> true, binding);
+    }
+
+    /**
+     * Opens a typed stream filtered before binding for a source-relative TLA+ module. Close it after use.
+     * @param module a source-relative path ending in {@code .tla}
+     * @param requiredVariables variables required in every consumed state, including variables used by the filter
+     * @param filter selects raw TLC states to bind
+     * @param binding the typed state mapper
+     * @param <T> the bound state type
+     * @return a sequential stream in dump order
+     */
+    public static <T> Stream<T> streamWhere(
+            String module, List<String> requiredVariables, Predicate<TlcState> filter, Function<TlcState, T> binding) {
+        return streamWhere(
+                dumpPath(StateExports.directory("tlaplus"), Path.of(module)), requiredVariables, filter, binding);
+    }
+
+    static <T> Stream<T> streamWhere(
+            Path path, List<String> requiredVariables, Predicate<TlcState> filter, Function<TlcState, T> binding) {
         return StateStreams.open(path, reader -> states(reader, requiredVariables, false))
-                .map(values -> {
-                    try {
-                        return binding.apply(new TlcState(values));
-                    } catch (IllegalArgumentException e) {
-                        throw new IllegalArgumentException(path + ": " + e.getMessage(), e);
-                    }
-                });
+                .map(TlcState::new)
+                .filter(state -> withPath(path, () -> filter.test(state)))
+                .map(state -> withPath(path, () -> binding.apply(state)));
+    }
+
+    private static <T> T withPath(Path path, Supplier<T> operation) {
+        try {
+            return operation.get();
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(path + ": " + e.getMessage(), e);
+        }
     }
 
     private static String tupleAsArray(String value) {

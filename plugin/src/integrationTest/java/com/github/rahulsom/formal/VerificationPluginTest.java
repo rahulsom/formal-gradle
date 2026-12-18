@@ -625,6 +625,78 @@ class VerificationPluginTest {
     }
 
     @Test
+    void filtersTlcCasesWithAnExistingBinding() throws Exception {
+        useUpstreamRepositories();
+        var models = Files.createDirectories(project.resolve("src/main/tlaplus/inventory"));
+        Files.writeString(models.resolve("Stock.tla"), """
+            ---- MODULE Stock ----
+            EXTENDS Naturals
+            VARIABLES count, record, done
+            Init == /\\ count \\in 1..2
+                    /\\ record \\in 1..2
+                    /\\ done = FALSE
+            Next == done' = TRUE /\\ UNCHANGED <<count, record>>
+            TypeOK == /\\ count \\in Nat
+                      /\\ record \\in Nat
+                      /\\ done \\in BOOLEAN
+            BindingTypeOK == count \\in Nat
+            ====
+            """);
+        Files.writeString(models.resolve("Stock.cfg"), "INIT Init\nNEXT Next\nINVARIANT TypeOK\n");
+        Files.writeString(models.resolve("Stock.bindings"), "package sample\ncount int\n");
+
+        var buildFile = project.resolve("build.gradle.kts");
+        var build = Files.readString(buildFile).replace("plugins {", "plugins {\n    java");
+        var support = Class.forName("io.github.rahulsom.formal.support.TlcStates")
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI();
+        var jackson = Class.forName("com.fasterxml.jackson.core.JsonFactory")
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI();
+        Files.writeString(buildFile, build + """
+
+            configurations.named("formalVerificationSupport") { dependencies.clear() }
+            dependencies {
+                testImplementation(files(uri("%s"), uri("%s")))
+                testImplementation("junit:junit:4.13.2")
+            }
+            tlaplus { exportStates.set(true) }
+            """.formatted(support, jackson));
+
+        var tests = Files.createDirectories(project.resolve("src/test/java"));
+        Files.writeString(tests.resolve("StockCasesTest.java"), """
+            import java.util.List;
+            import org.junit.Test;
+            import sample.StockCases;
+            import sample.StockState;
+            import static org.junit.Assert.assertEquals;
+            import static org.junit.Assert.assertTrue;
+
+            public class StockCasesTest {
+                @Test public void replaysCases() {
+                    try (var original = StockState.stream()) {
+                        assertTrue(original.count() > 2);
+                    }
+                    try (var done = StockCases.matching(state -> state.bool("done")).distinct()) {
+                        assertEquals(List.of(1, 2), done.map(StockState::count).sorted().toList());
+                    }
+                    try (var matching = StockCases.matching(state -> !state.bool("done") && state.integer("record") == 2)) {
+                        assertEquals(List.of(1, 2), matching.map(StockState::count).sorted().toList());
+                    }
+                }
+            }
+            """);
+        var result = runner("test", "--configuration-cache").build();
+        assertOutcome(result, ":tlc", SUCCESS);
+        assertOutcome(result, ":generateTlcBindings", SUCCESS);
+        assertOutcome(result, ":test", SUCCESS);
+    }
+
+    @Test
     void verifiesGroupedTlcScenariosExportsStatesAndRejectsMissingCounterexamples() throws IOException {
         useUpstreamRepositories();
         var models = Files.createDirectories(project.resolve("src/main/tlaplus/warehouse.tla"));
@@ -832,6 +904,7 @@ class VerificationPluginTest {
                 ":generateTlcBindings",
                 SUCCESS);
         assertThat(Files.exists(source)).isFalse();
+        assertThat(source.resolveSibling("StockCases.java")).doesNotExist();
     }
 
     @ParameterizedTest
