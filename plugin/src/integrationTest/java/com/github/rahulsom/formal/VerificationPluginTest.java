@@ -7,9 +7,13 @@ import static org.gradle.testkit.runner.TaskOutcome.SUCCESS;
 
 import com.sun.net.httpserver.HttpServer;
 import io.github.rahulsom.formal.support.StateTable;
+import io.github.rahulsom.formal.support.TlcStates;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.ParameterizedType;
 import java.net.InetSocketAddress;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,6 +25,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import javax.tools.ToolProvider;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.gradle.testkit.runner.TaskOutcome;
@@ -758,7 +763,7 @@ class VerificationPluginTest {
     }
 
     @Test
-    void generatesBindingsIndependentlyOfTlcAndRemovesDeletedBindings() throws IOException {
+    void generatesBindingsIndependentlyOfTlcAndRemovesDeletedBindings() throws Exception {
         Files.writeString(project.resolve("build.gradle.kts"), """
             plugins {
                 java
@@ -780,8 +785,38 @@ class VerificationPluginTest {
                 .build();
         assertOutcome(first, ":generateTlcBindings", SUCCESS);
         assertThat(first.task(":tlc")).isNull();
+        var classes = Files.createDirectory(temporaryDirectory.resolve("compiled-bindings"));
+        var support = Path.of(TlcStates.class
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI());
+        assertThat(ToolProvider.getSystemJavaCompiler()
+                        .run(
+                                null,
+                                null,
+                                null,
+                                "--release",
+                                "17",
+                                "-classpath",
+                                support.toString(),
+                                "-d",
+                                classes.toString(),
+                                source.toString()))
+                .isZero();
+        try (var loader = new URLClassLoader(
+                new URL[] {classes.toUri().toURL()}, getClass().getClassLoader())) {
+            var stock = loader.loadClass("sample.StockState");
+            var action = loader.loadClass("sample.StockState$Action");
+            var components = stock.getRecordComponents();
+            assertThat(components).extracting(component -> component.getName()).containsExactly("count", "actions");
+            assertThat(components[0].getType()).isEqualTo(int.class);
+            assertThat(components[1].getGenericType()).isInstanceOfSatisfying(ParameterizedType.class, type -> {
+                assertThat(type.getRawType()).isEqualTo(List.class);
+                assertThat(type.getActualTypeArguments()).containsExactly(action);
+            });
+        }
         var javaSource = Files.readString(source);
-        assertThat(javaSource.contains("int count, List<Action> actions")).isTrue();
         assertThat(javaSource.contains("\"inventory/Stock.tla\"")).isTrue();
         assertThat(javaSource.contains("case \"add\" -> ADD;")).isTrue();
 

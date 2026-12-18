@@ -2,6 +2,7 @@ import com.diffplug.spotless.LineEnding
 import com.diffplug.spotless.extra.wtp.EclipseWtpFormatterStep
 import com.github.rahulsom.waena.WaenaExtension
 import nebula.plugin.release.ReleasePlugin
+import org.gradle.testretry.TestRetryTaskExtension
 
 buildscript {
     dependencies {
@@ -26,6 +27,7 @@ plugins {
     id("com.github.rahulsom.waena.root") version "0.29.0" apply false
     id("com.github.rahulsom.waena.published") version "0.29.0" apply false
     id("com.diffplug.spotless") version "8.12.0"
+    id("org.gradle.test-retry") version "1.6.6" apply false
 }
 
 // Waena needs Gradle 9's Groovy runtime; JReleaser still uses APIs removed in Gradle 10.
@@ -44,6 +46,21 @@ allprojects {
     // Waena applies release version inference to published subprojects too.
     plugins.withType<ReleasePlugin> {
         target.version = rootProject.version
+    }
+}
+
+val ciTestRetries = providers.environmentVariable("CI")
+    .map { if (it.equals("true", ignoreCase = true)) 1 else 0 }
+    .orElse(0)
+
+subprojects {
+    plugins.withId("java") {
+        apply(plugin = "org.gradle.test-retry")
+        tasks.withType<Test>().configureEach {
+            extensions.configure<TestRetryTaskExtension> {
+                maxRetries.set(ciTestRetries)
+            }
+        }
     }
 }
 

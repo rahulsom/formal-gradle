@@ -42,6 +42,12 @@ class StateBindingsTest {
     }
 
     @Test
+    void separatesTheGeneratedHeaderFromThePackage() throws Exception {
+        assertThat(Files.readString(generate("count int")))
+                .startsWith("// Generated from verifier sources.\n\npackage sample;\n");
+    }
+
+    @Test
     void compilesEnumMappingsWithNamesThatCouldShadowGeneratedCode() throws Exception {
         var source = generate("phase enum IllegalArgumentException value=ready _value=waiting");
         var classpath = Path.of(TlcStates.class
