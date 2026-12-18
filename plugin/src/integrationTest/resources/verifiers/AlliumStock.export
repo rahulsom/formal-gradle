@@ -1,0 +1,8 @@
+# tag::allium-export-plan[]
+initial phase inputs
+initial passed false
+input blocked veto
+output accepted passed
+coverage passed
+witness Allowed veto=false,passed=true
+# end::allium-export-plan[]

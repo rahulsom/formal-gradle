@@ -49,6 +49,32 @@ class VerificationPluginDefaultsTest {
                 .isEqualTo(project.getLayout().getProjectDirectory().dir("src/main/" + language));
         assertThat(extension.getIncludes().get()).isEqualTo(List.of("**/" + pattern));
         assertThat(extension.getCommandLine().get()).isEqualTo(List.of());
+        assertThat(extension.getExcludes().get()).isEmpty();
+        assertThat(extension.getJvmArguments().get()).containsExactly("-Xmx512m");
+        assertThat(extension.getArguments().get())
+                .isEqualTo(language.equals("tlaplus") ? TlcDistribution.ARGUMENTS : List.of());
+        assertThat(extension.getExportStates().get()).isFalse();
+        assertThat(extension.getGenerateBindings().get()).isTrue();
+        assertThat(extension.getBindingPackage().isPresent()).isFalse();
+        assertThat(extension.getRequireExpectations().get()).isFalse();
+        assertThat(extension.getExportDirectory().get())
+                .isEqualTo(project.getLayout()
+                        .getBuildDirectory()
+                        .dir("formal/" + language)
+                        .get());
+        assertThat(task.getToolDirectory().get())
+                .isEqualTo(project.getLayout()
+                        .getBuildDirectory()
+                        .dir("tools/" + language)
+                        .get());
+        if (extension instanceof TlaPlusExtension tlaplus) {
+            assertThat(tlaplus.getExportCounterexamples().get()).isFalse();
+        }
+        if (extension instanceof AlliumExtension allium) {
+            assertThat(allium.getCommands().get()).containsExactly("check");
+            assertThat(allium.getDownloadBaseUrl().get()).isEqualTo(AlliumDistribution.DEFAULT_DOWNLOAD_BASE_URL);
+        }
+
         assertThat(task.getReportDirectory().get())
                 .isEqualTo(project.getLayout()
                         .getBuildDirectory()
