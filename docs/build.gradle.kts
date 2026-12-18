@@ -13,6 +13,9 @@ tasks.asciidoctor {
     inputs.dir(rootProject.layout.projectDirectory.dir("plugin/src/integrationTest/resources/examples"))
     inputs.files("src/docs/asciidoc/docinfo.html", "src/docs/asciidoc/docinfo-header.html")
     resources {
+        from("src/docs/resources") {
+            include("llms.txt")
+        }
         from(rootProject.layout.projectDirectory.dir("images")) {
             include("formal-elephant.svg", "formal-elephant-face.svg")
             into("images")
