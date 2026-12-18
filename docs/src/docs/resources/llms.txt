@@ -1,0 +1,29 @@
+# Formal Gradle
+
+> Gradle plugins for verifying Allium, TLA+, and Alloy specifications, with a Java library for replaying exported model states in conformance tests.
+
+Apply the verifier plugins you need and explicitly configure their tool repositories.
+Each verifier is wired into Gradle's `check` task and skips execution when no matching specifications exist.
+Formal checks are bounded by the model domains.
+The user guide is authored in AsciiDoc; its plain-text source and executable Kotlin DSL examples are linked below.
+
+## Documentation
+
+- [User guide](https://rahulsom.github.io/formal-gradle/): Setup, tool repositories and versions, source configuration, reports, generated Java bindings, scenario expectations, and state exports.
+- [Plain-text guide source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/index.adoc): Complete AsciiDoc guide; include directives refer to the Kotlin DSL examples below.
+- [Development and publishing](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/README.adoc): Building from source, local composite builds, self-verification, and releases.
+
+## Kotlin DSL examples
+
+- [Apply verifier plugins](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/apply-plugins.gradle.kts): Plugin IDs; replace VERSION with a published release version.
+- [Tool repositories](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/tool-repositories.settings.gradle.kts): Settings-owned repositories for verifier distributions.
+- [Tool versions](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/tool-versions.gradle.kts): Override default verifier distributions.
+- [Source configuration](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/source-overrides.gradle.kts): Customize source directories and include or exclude patterns.
+- [Allium mirror](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/allium-mirror.gradle.kts): Configure an archive mirror and checksum lookup.
+- [Allium analysis](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/allium-analyse.gradle.kts): Run analysis with a local Allium launcher.
+- [Local TLC](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/tlaplus-local.gradle.kts): Run TLC with a local distribution JAR.
+- [Local Alloy](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/alloy-local.gradle.kts): Run Alloy with a local distribution JAR and exclude helper modules.
+
+## Project
+
+- [Source repository](https://github.com/rahulsom/formal-gradle): Plugin implementation, Java verification support library, and tests.
