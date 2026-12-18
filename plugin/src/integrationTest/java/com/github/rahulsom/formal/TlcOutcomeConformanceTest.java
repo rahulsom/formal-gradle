@@ -60,6 +60,21 @@ class TlcOutcomeConformanceTest {
         assertThat(states.stream().filter(TlcOutcomeState::accepted).count()).isEqualTo(3);
     }
 
+    @Test
+    void replaysTheExactCounterexampleThroughGeneratedBindings() {
+        SelfVerification.exports();
+        try (var witness = TlcOutcomeState.counterexample("TlcOutcome/IgnoreExit.counterexample.cfg")) {
+            var states = witness.toList();
+            assertThat(states).extracting(TlcOutcomeState::phase).containsExactly(Phase.OBSERVED, Phase.DECIDED);
+            assertThat(states).extracting(TlcOutcomeState::accepted).containsExactly(false, true);
+            assertThat(states).allSatisfy(state -> {
+                assertThat(state.expectation()).isEqualTo(Expectation.ORDINARY);
+                assertThat(state.report()).isEqualTo("complete");
+                assertThat(state.exitCode()).isNotZero();
+            });
+        }
+    }
+
     private static <T> Set<T> values(List<TlcOutcomeState> states, Function<TlcOutcomeState, T> accessor) {
         return states.stream().map(accessor).collect(Collectors.toSet());
     }

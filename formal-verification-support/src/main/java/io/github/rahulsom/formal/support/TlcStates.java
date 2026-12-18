@@ -108,6 +108,37 @@ public final class TlcStates {
     }
 
     /**
+     * Resolves the witness dump for a source-relative expected-counterexample configuration.
+     * @param directory the TLC export directory
+     * @param configuration a source-relative path ending in {@code .counterexample.cfg}
+     * @return the witness dump path
+     */
+    public static Path counterexamplePath(Path directory, Path configuration) {
+        if (configuration.isAbsolute()
+                || configuration.startsWith("..")
+                || !configuration.normalize().equals(configuration)
+                || !configuration.toString().endsWith(".counterexample.cfg")) {
+            throw new IllegalArgumentException("Expected a source-relative .counterexample.cfg path: " + configuration);
+        }
+        String name = configuration.getFileName().toString();
+        return directory.resolve(configuration.resolveSibling(name.substring(0, name.length() - 4) + ".dump"));
+    }
+
+    /**
+     * Opens a typed, ordered witness for an expected invariant violation. Close it after use.
+     * @param configuration a source-relative path ending in {@code .counterexample.cfg}
+     * @param requiredVariables variables that every witness state must contain
+     * @param binding the typed state mapper
+     * @param <T> the bound state type
+     * @return a sequential stream of witness states from the initial state to the violation
+     */
+    public static <T> Stream<T> streamCounterexample(
+            String configuration, List<String> requiredVariables, Function<TlcState, T> binding) {
+        var path = counterexamplePath(StateExports.directory("tlaplus"), Path.of(configuration));
+        return stream(path, requiredVariables, binding);
+    }
+
+    /**
      * Opens a typed stream for a source-relative TLA+ module. Close it after use.
      * @param module a source-relative path ending in {@code .tla}
      * @param requiredVariables variables that every consumed state must contain

@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
 record TlcScenario(Path configuration, Path module, String expectedViolation) {
@@ -13,6 +14,8 @@ record TlcScenario(Path configuration, Path module, String expectedViolation) {
     private static final Pattern INVARIANT =
             Pattern.compile("(?m)^\\h*INVARIANT\\s+([A-Za-z_][A-Za-z_0-9]*)\\s*(?=(?:" + KEYWORDS + ")\\b|\\z)");
     private static final Pattern DIRECTIVE = Pattern.compile("(?m)^\\h*INVARIANTS?\\b");
+
+    private static final Pattern CONFIG_TOKEN = Pattern.compile("\"(?:[^\"\\\\]|\\\\.)*\"|<-|\\w+|\\S", Pattern.DOTALL);
 
     static File moduleFor(File configuration) {
         var name = configuration.getName();
@@ -43,6 +46,56 @@ record TlcScenario(Path configuration, Path module, String expectedViolation) {
             violation = invariant.group(1);
         }
         return new TlcScenario(configuration, moduleFor(configuration.toFile()).toPath(), violation);
+    }
+
+    void requireUnaliasedTrace() throws IOException {
+        if (definesTraceAlias(withoutComments(Files.readString(configuration)))) {
+            throw new IllegalArgumentException(
+                    "TLC counterexample exports require a configuration without ALIAS: " + configuration);
+        }
+    }
+
+    private static boolean definesTraceAlias(String configuration) {
+        var tokens = CONFIG_TOKEN
+                .matcher(configuration)
+                .results()
+                .map(MatchResult::group)
+                .toList();
+        int nesting = 0;
+        for (int i = 0; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (token.equals("{") || token.equals("(")) {
+                nesting++;
+            } else if (token.equals("}") || token.equals(")")) {
+                nesting--;
+            } else if (nesting == 0) {
+                switch (token) {
+                    case "ALIAS" -> {
+                        return true;
+                    }
+                    case "INIT",
+                            "NEXT",
+                            "VIEW",
+                            "SYMMETRY",
+                            "SPECIFICATION",
+                            "TYPE",
+                            "TYPE_CONSTRAINT",
+                            "CHECK_DEADLOCK",
+                            "POSTCONDITION" -> i++;
+                    case "=", "<-" -> {
+                        // A constant assignment or override can have a module qualifier before its value.
+                        if (i + 3 < tokens.size()
+                                && tokens.get(i + 1).equals("[")
+                                && tokens.get(i + 3).equals("]")) {
+                            i += 3;
+                        }
+                        if (i + 1 < tokens.size() && !tokens.get(i + 1).equals("{")) i++;
+                    }
+                    default -> {}
+                }
+            }
+        }
+        return false;
     }
 
     boolean accepts(int status, String log) {

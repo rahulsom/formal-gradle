@@ -48,6 +48,49 @@ class TlcScenarioTest {
         assertThatThrownBy(() -> TlcScenario.from(file)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "ALIAS Projected\n",
+                "NEXT Step ALIAS Projected\n",
+                "CONSTANT message = ALIAS ALIAS Projected\n",
+                "CONSTANT message = {ALIAS} ALIAS Projected\n"
+            })
+    void rejectsAliasesInWitnessExport(String configuration) throws Exception {
+        var file = Files.writeString(root.resolve("Unsafe.counterexample.cfg"), configuration + "INVARIANT Safe\n");
+        var scenario = TlcScenario.from(file);
+        assertThatThrownBy(scenario::requireUnaliasedTrace)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("without ALIAS")
+                .hasMessageContaining(file.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "CONSTANT message = ALIAS",
+                "CONSTANT message = {ALIAS, {ALIAS}}",
+                "CONSTANT message = [Warehouse] ALIAS",
+                "CONSTANT message <- [Warehouse] ALIAS",
+                "CONSTANT lookup(ALIAS) = ALIAS",
+                "NEXT ALIAS"
+            })
+    void allowsAliasAsAConfigurationValue(String configuration) throws Exception {
+        var file = Files.writeString(root.resolve("Unsafe.counterexample.cfg"), configuration + "\nINVARIANT Safe\n");
+        TlcScenario.from(file).requireUnaliasedTrace();
+    }
+
+    @Test
+    void allowsAliasMentionsInStringsAndComments() throws Exception {
+        var file = Files.writeString(root.resolve("Unsafe.counterexample.cfg"), """
+                CONSTANT message = "escaped \\"ALIAS\\" text"
+                (* ALIAS Ignored *)
+                \\* ALIAS AlsoIgnored
+                INVARIANT Safe
+                """);
+        TlcScenario.from(file).requireUnaliasedTrace();
+    }
+
     @Test
     void prefersSiblingModulesAndRequiresCompletedSafetyChecks() throws Exception {
         var module = Files.writeString(root.resolve("Store.tla"), "module");

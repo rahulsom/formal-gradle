@@ -121,6 +121,16 @@ class TlcStatesTest {
     }
 
     @Test
+    void resolvesScenarioExportsAndRejectsInvalidPaths() {
+        assertThat(TlcStates.counterexamplePath(directory, Path.of("inventory/Stock/Unlocked.counterexample.cfg")))
+                .isEqualTo(directory.resolve("inventory/Stock/Unlocked.counterexample.dump"));
+        assertThatThrownBy(() -> TlcStates.counterexamplePath(directory, Path.of("../Unlocked.counterexample.cfg")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> TlcStates.counterexamplePath(directory, Path.of("Stock.cfg")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void resolvesNestedModuleExportsAndRejectsTraversal() {
         assertThat(TlcStates.dumpPath(directory, Path.of("inventory/Stock.tla")))
                 .isEqualTo(directory.resolve("inventory/Stock.states.dump"));

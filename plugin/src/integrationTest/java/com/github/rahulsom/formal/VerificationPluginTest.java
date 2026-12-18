@@ -639,11 +639,16 @@ class VerificationPluginTest {
             TypeOK == /\\ count \\in Nat
                       /\\ record \\in Nat
                       /\\ done \\in BOOLEAN
+            Incomplete == ~done
             BindingTypeOK == count \\in Nat
             ====
             """);
         Files.writeString(models.resolve("Stock.cfg"), "INIT Init\nNEXT Next\nINVARIANT TypeOK\n");
         Files.writeString(models.resolve("Stock.bindings"), "package sample\ncount int\n");
+
+        var scenarios = Files.createDirectories(models.resolve("Stock"));
+        Files.writeString(
+                scenarios.resolve("Incomplete.counterexample.cfg"), "INIT Init\nNEXT Next\nINVARIANT Incomplete\n");
 
         var buildFile = project.resolve("build.gradle.kts");
         var build = Files.readString(buildFile).replace("plugins {", "plugins {\n    java");
@@ -664,7 +669,7 @@ class VerificationPluginTest {
                 testImplementation(files(uri("%s"), uri("%s")))
                 testImplementation("junit:junit:4.13.2")
             }
-            tlaplus { exportStates.set(true) }
+            tlaplus { exportStates.set(true); exportCounterexamples.set(true) }
             """.formatted(support, jackson));
 
         var tests = Files.createDirectories(project.resolve("src/test/java"));
@@ -683,6 +688,11 @@ class VerificationPluginTest {
                     }
                     try (var done = StockCases.matching(state -> state.bool("done")).distinct()) {
                         assertEquals(List.of(1, 2), done.map(StockState::count).sorted().toList());
+                    }
+                    try (var witness = StockState.counterexample("inventory/Stock/Incomplete.counterexample.cfg")) {
+                        var trace = witness.toList();
+                        assertEquals(2, trace.size());
+                        assertEquals(trace.get(0), trace.get(1));
                     }
                     try (var matching = StockCases.matching(state -> !state.bool("done") && state.integer("record") == 2)) {
                         assertEquals(List.of(1, 2), matching.map(StockState::count).sorted().toList());
@@ -721,11 +731,19 @@ class VerificationPluginTest {
 
             tlaplus {
                 exportStates.set(true)
+                exportCounterexamples.set(true)
             }
             """, StandardOpenOption.APPEND);
         assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
         assertThat(project.resolve("build/formal/tlaplus/warehouse.tla/Stock.states.dump"))
                 .isRegularFile();
+        var traces = project.resolve("build/formal/tlaplus/warehouse.tla/Stock");
+        assertThat(TlcStates.read(traces.resolve("Unlocked.counterexample.dump"), List.of("count")))
+                .extracting(state -> state.get("count"))
+                .containsExactly("0", "1");
+        assertThat(TlcStates.read(traces.resolve("Initial.counterexample.dump"), List.of("count")))
+                .extracting(state -> state.get("count"))
+                .containsExactly("0");
         assertReportContains("tlaplus/warehouse.tla/Stock/Unlocked.counterexample.cfg", "Invariant Empty is violated");
         assertReportContains(
                 "tlaplus/warehouse.tla/Stock/Initial.counterexample.cfg",
@@ -735,11 +753,29 @@ class VerificationPluginTest {
         assertOutputContains(cached, "Reusing configuration cache.");
         var buildFile = project.resolve("build.gradle.kts");
         var build = Files.readString(buildFile);
+        Files.writeString(buildFile, build.replace("exportStates.set(true)", "exportStates.set(false)"));
+        assertOutcome(runner("tlc", "--offline").build(), ":tlc", SUCCESS);
+        assertThat(project.resolve("build/formal/tlaplus/warehouse.tla/Stock.states.dump"))
+                .doesNotExist();
+        assertThat(traces.resolve("Unlocked.counterexample.dump")).isRegularFile();
+        Files.writeString(buildFile, build);
         Files.writeString(buildFile, "\ntlaplus { toolSha256.set(\"incorrect-digest\") }\n", StandardOpenOption.APPEND);
         assertOutputContains(runner("tlc", "--offline").buildAndFail(), "Verifier checksum mismatch");
+        Files.writeString(buildFile, build + """
+            tlaplus { arguments.addAll("-dfid", "1") }
+            """);
+        assertOutputContains(
+                runner("tlc", "--offline").buildAndFail(),
+                "TLC counterexample exports require full traces without -dfid");
         Files.writeString(buildFile, build);
+        Files.writeString(counterexample, "INIT Init\nNEXT Next\nALIAS Projected\nINVARIANT Empty\n");
+        assertOutputContains(
+                runner("tlc", "--offline").buildAndFail(),
+                "TLC counterexample exports require a configuration without ALIAS");
+        assertThat(traces).doesNotExist();
         Files.writeString(counterexample, "INIT Init\nNEXT Next\nINVARIANT Safe\n");
         assertOutcome(runner("tlc", "--offline", "--configuration-cache").buildAndFail(), ":tlc", FAILED);
+        assertThat(traces).doesNotExist();
     }
 
     @Test
