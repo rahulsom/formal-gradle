@@ -9,8 +9,16 @@ repositories {
 
 tasks.asciidoctor {
     baseDirFollowsSourceDir()
+    sources {
+        include("index.adoc")
+    }
+    asciidoctorj {
+        fatalWarnings(".*")
+    }
     attributes(mapOf("masthead-image" to "images/formal-elephant.svg"))
-    inputs.dir(rootProject.layout.projectDirectory.dir("plugin/src/integrationTest/resources/examples"))
+    inputs.dir("src/docs/asciidoc/partials")
+    inputs.dir(rootProject.layout.projectDirectory.dir("plugin/src/integrationTest"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("formal-verification-support/src/test"))
     inputs.files("src/docs/asciidoc/docinfo.html", "src/docs/asciidoc/docinfo-header.html")
     resources {
         from("src/docs/resources") {

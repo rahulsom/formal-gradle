@@ -1,0 +1,5 @@
+# tag::binding-schema[]
+package sample
+count int
+actions enum[] Action ADD=add REMOVE=remove
+# end::binding-schema[]

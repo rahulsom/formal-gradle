@@ -1,0 +1,44 @@
+=== Finite Allium snapshots and exports
+
+A sibling `<Module>.export` plan enables the restricted finite evaluator in `alliumCheck`.
+The plugin obtains a `parse` report automatically, enumerates every declared input combination, checks invariants, requires exactly one matching rule, and writes a TSV table.
+Set `allium.exportStates` to `true` to place tables under `build/formal/allium`, preserving source-relative directories, and supply them to Java tests automatically through `formal.allium.exportDirectory`.
+Without that option, tables remain in the per-specification report directory.
+State export requires an export plan for each selected specification; it fails if a plan is missing.
+Custom `commandLine` launchers continue to own their verification and exports.
+
+[source,text]
+----
+include::{verifiers-dir}/AlliumStock.export[tag=allium-export-plan]
+----
+
+`input <column> <field>` enumerates Boolean values or all variants of a named scalar enum.
+`initial <field> <literal>` supplies a fixed pre-state value.
+`output <column> <field>` exports a state or derived field.
+`coverage <boolean-field>` requires both true and false outcomes across the input domain.
+`witness <name> <field=value,...>` requires a reachable result matching every selector.
+`map <column> <source=destination ...>`, `replace <column> <source> <destination>`, and `uppercase <column>` apply explicit formatting conversions; field names never select special application behavior.
+Lists export as JSON arrays and Booleans as `TRUE` or `FALSE` before scalar formatting.
+Transforms on list-valued columns fail explicitly.
+
+An optional sibling `<Module>.mutations` file names a true-valued guard and its expected invariant:
+
+[source,text]
+----
+include::{verifiers-dir}/Stock.mutations[tag=allium-mutations]
+----
+
+Each guard must be a declared true Boolean field referenced by the rules, directly or through derived fields.
+It must occur exactly once as a complete true-valued source assignment.
+The verifier changes it to false, checks and parses the mutated specification using the same CLI, and requires a counterexample for the named invariant.
+Mutated sources, CLI diagnostics and counterexample tables remain in the per-specification report directory.
+An absent counterexample, unknown invariant or unexpected violation fails verification.
+
+The support library exposes this functionality through `AlliumTable` and `AlliumVerifier`, without Gradle or JUnit dependencies.
+The evaluator supports one entity, one singleton binding, named scalar enums, Boolean inputs, plain strings, lists, conditionals, derived fields, equality, set membership, Boolean logic and expression invariants.
+Rules must share one zero-argument event, with field assignments evaluated simultaneously against the pre-state.
+The binding and event names come from the model.
+Unsupported declarations and expressions, cyclic values, and non-total or nondeterministic rule sets fail explicitly.
+This is a finite snapshot evaluator, not a general Allium interpreter or an upstream Allium verification guarantee.
+It does not model event sequences, concurrency or temporal behavior.
+Application specifications, export and mutation plans, fixture adapters and conformance assertions remain consumer-owned.

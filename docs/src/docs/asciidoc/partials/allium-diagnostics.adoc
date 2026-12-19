@@ -1,0 +1,17 @@
+=== Allium diagnostics
+
+[source,kotlin]
+----
+include::{examples-dir}/allium-diagnostics.gradle.kts[tag=allium-diagnostics]
+----
+
+The default command list remains `check`.
+Each selected command must exit successfully and produce a JSON object without error diagnostics or process-analysis findings.
+Warnings retain the CLI's exit-status behavior.
+`check` output remains in `verification.log`; additional commands write `<command>.json` in the same report directory.
+Invalid JSON and malformed diagnostic arrays fail verification rather than being ignored.
+All commands are attempted for each selected specification.
+Without an export plan, this validates only the CLI diagnostics.
+
+Consumers implementing additional analysis can use `io.github.rahulsom.formal.support.AlliumCli` from the support library.
+It runs commands, validates existing reports, locates a uniquely provisioned executable, and returns parsed JSON data without Gradle or JUnit dependencies.

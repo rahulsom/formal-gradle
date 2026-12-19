@@ -164,10 +164,7 @@ class VerificationPluginTest {
                         ":formal-verification-support:publishAllPublicationsToFixtureRepository",
                         "-PreleaseVersion=0.0.1")
                 .build();
-        Files.writeString(
-                project.resolve("build.gradle.kts"),
-                "\ndependencies { testImplementation(\"io.github.rahulsom:formal-verification-support:0.0.1\") }\n",
-                StandardOpenOption.APPEND);
+        appendExample("support-library.gradle.kts", "build.gradle.kts");
         var overridden = runnerFor(
                         project,
                         "verifyStates",
@@ -377,7 +374,7 @@ class VerificationPluginTest {
 
     @Test
     void resolvesAndRunsAllThreeVerifiersAndReusesTheToolsOffline() throws IOException {
-        useUpstreamRepositories();
+        appendExample("tool-repositories.gradle.kts", "build.gradle.kts");
         BuildResult empty = runner("check", "--configuration-cache").build();
         assertOutcome(empty, ":tlc", NO_SOURCE);
         assertOutcome(empty, ":alloyCheck", NO_SOURCE);
@@ -420,6 +417,38 @@ class VerificationPluginTest {
             assertThat(files.map(path -> path.getFileName().toString()).sorted().toList())
                     .isEqualTo(List.of("Counter.cfg", "Counter.tla"));
         }
+    }
+
+    @Test
+    void runsDocumentedRuntimeOptionsAndCustomTaskDirectories() throws IOException {
+        try (var build = resource("examples/task-directories.gradle.kts")) {
+            Files.copy(build, project.resolve("build.gradle.kts"), StandardCopyOption.REPLACE_EXISTING);
+        }
+        appendExample("tool-repositories.gradle.kts", "build.gradle.kts");
+        appendExample("runtime-options.gradle.kts", "build.gradle.kts");
+        writePassingSpecifications();
+
+        var result = runner("check", "--configuration-cache").build();
+        assertOutcome(result, ":tlc", SUCCESS);
+        assertOutcome(result, ":alloyCheck", SUCCESS);
+        assertOutcome(result, ":alliumCheck", SUCCESS);
+        var reports = project.resolve("build/verification-reports");
+        assertThat(Files.readString(reports.resolve("tlc/models/Counter.cfg/verification.log")))
+                .contains("No error has been found");
+        assertThat(Files.readString(reports.resolve("alloyCheck/orders/Orders.als/verification.log")))
+                .contains("SAT");
+        assertThat(Files.readString(reports.resolve("alliumCheck/orders/Orders.allium/verification.log")))
+                .contains("\"diagnostics\": []");
+        assertThat(project.resolve("build/verifier-cache/alliumCheck/3.10.0")).isDirectory();
+        for (var language : List.of("allium", "tlaplus", "alloy")) {
+            assertThat(project.resolve("build/reports/" + language)).doesNotExist();
+        }
+        assertThat(project.resolve("build/tools")).doesNotExist();
+
+        var cached = runner("check", "--configuration-cache", "--offline").build();
+        assertOutcome(cached, ":tlc", SUCCESS);
+        assertOutcome(cached, ":alloyCheck", SUCCESS);
+        assertOutcome(cached, ":alliumCheck", SUCCESS);
     }
 
     @Test
@@ -669,37 +698,12 @@ class VerificationPluginTest {
                 testImplementation(files(uri("%s"), uri("%s")))
                 testImplementation("junit:junit:4.13.2")
             }
-            tlaplus { exportStates.set(true); exportCounterexamples.set(true) }
+            tlaplus { exportCounterexamples.set(true) }
             """.formatted(support, jackson));
 
-        var tests = Files.createDirectories(project.resolve("src/test/java"));
-        Files.writeString(tests.resolve("StockCasesTest.java"), """
-            import java.util.List;
-            import org.junit.Test;
-            import sample.StockCases;
-            import sample.StockState;
-            import static org.junit.Assert.assertEquals;
-            import static org.junit.Assert.assertTrue;
+        appendExample("generated-bindings.gradle.kts", "build.gradle.kts");
 
-            public class StockCasesTest {
-                @Test public void replaysCases() {
-                    try (var original = StockState.stream()) {
-                        assertTrue(original.count() > 2);
-                    }
-                    try (var done = StockCases.matching(state -> state.bool("done")).distinct()) {
-                        assertEquals(List.of(1, 2), done.map(StockState::count).sorted().toList());
-                    }
-                    try (var witness = StockState.counterexample("inventory/Stock/Incomplete.counterexample.cfg")) {
-                        var trace = witness.toList();
-                        assertEquals(2, trace.size());
-                        assertEquals(trace.get(0), trace.get(1));
-                    }
-                    try (var matching = StockCases.matching(state -> !state.bool("done") && state.integer("record") == 2)) {
-                        assertEquals(List.of(1, 2), matching.map(StockState::count).sorted().toList());
-                    }
-                }
-            }
-            """);
+        fixture("StockCasesTest.java", "src/test/java/StockCasesTest.java");
         var result = runner("test", "--configuration-cache").build();
         assertOutcome(result, ":tlc", SUCCESS);
         assertOutcome(result, ":generateTlcBindings", SUCCESS);
@@ -727,13 +731,7 @@ class VerificationPluginTest {
         Files.writeString(counterexample, "INIT Init\nNEXT Next\nINVARIANT Empty\n");
         Files.writeString(
                 scenarios.resolve("Initial.counterexample.cfg"), "INIT Init\nNEXT Next\nINVARIANT InitiallyUnsafe\n");
-        Files.writeString(project.resolve("build.gradle.kts"), """
-
-            tlaplus {
-                exportStates.set(true)
-                exportCounterexamples.set(true)
-            }
-            """, StandardOpenOption.APPEND);
+        appendExample("tlc-scenarios.gradle.kts", "build.gradle.kts");
         assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
         assertThat(project.resolve("build/formal/tlaplus/warehouse.tla/Stock.states.dump"))
                 .isRegularFile();
@@ -791,16 +789,8 @@ class VerificationPluginTest {
             pred Export { all x: Availability | some artifacts[x] }
             run Export for 2 expect 1
             """);
-        Files.writeString(
-                models.resolve("Stock.export"),
-                "input availability Availability\noutput available available\nstrings contents artifacts availability\nmap availability InStock=ready SoldOut=empty\n");
-        Files.writeString(project.resolve("build.gradle.kts"), """
-
-            alloy {
-                requireExpectations.set(true)
-                exportStates.set(true)
-            }
-            """, StandardOpenOption.APPEND);
+        fixture("AlloyStock.export", "src/main/alloy/warehouse/Stock.export");
+        appendExample("alloy-exports.gradle.kts", "build.gradle.kts");
         assertOutcome(runner("alloyCheck", "--configuration-cache").build(), ":alloyCheck", SUCCESS);
         var table = Files.readString(project.resolve("build/formal/alloy/warehouse/Stock.states.tsv"));
         assertThat(table).as(table).contains("ready\tTRUE\t[\"shelf.csv\"]");
@@ -815,10 +805,7 @@ class VerificationPluginTest {
     void runsAlliumAnalysisAndExportsItsParsedAst() throws IOException {
         useUpstreamRepositories();
         fixture("Valid.allium", "src/main/allium/warehouse/Stock.allium");
-        Files.writeString(
-                project.resolve("build.gradle.kts"),
-                "\nallium { commands.set(listOf(\"check\", \"analyse\", \"plan\", \"parse\")) }\n",
-                StandardOpenOption.APPEND);
+        appendExample("allium-diagnostics.gradle.kts", "build.gradle.kts");
         assertOutcome(runner("alliumCheck", "--configuration-cache").build(), ":alliumCheck", SUCCESS);
         for (var command : List.of("analyse", "plan", "parse")) {
             assertThat(report("allium/warehouse/Stock.allium/" + command + ".json"))
@@ -836,15 +823,8 @@ class VerificationPluginTest {
         useUpstreamRepositories();
         fixture("Snapshot.allium", "src/main/allium/warehouse/Stock.allium");
         var models = project.resolve("src/main/allium/warehouse");
-        Files.writeString(models.resolve("Stock.export"), """
-            initial phase inputs
-            initial passed false
-            input blocked veto
-            output accepted passed
-            coverage passed
-            witness Allowed veto=false,passed=true
-            """);
-        Files.writeString(models.resolve("Stock.mutations"), "require_veto Veto\n");
+        fixture("AlliumStock.export", "src/main/allium/warehouse/Stock.export");
+        fixture("Stock.mutations", "src/main/allium/warehouse/Stock.mutations");
         Files.writeString(
                 project.resolve("build.gradle.kts"),
                 "\nallium { exportStates.set(true) }\n",
@@ -883,11 +863,7 @@ class VerificationPluginTest {
             """);
         var models = Files.createDirectories(project.resolve("specs/inventory"));
         var schema = models.resolve("Stock.bindings");
-        Files.writeString(schema, """
-            package sample
-            count int
-            actions enum[] Action ADD=add REMOVE=remove
-            """);
+        fixture("Stock.bindings", "specs/inventory/Stock.bindings");
         var source = project.resolve("build/generated/sources/tlc/test/java/sample/StockState.java");
         var first = runner("generateTlcBindings", "--offline", "--configuration-cache")
                 .build();
@@ -1011,27 +987,7 @@ class VerificationPluginTest {
                 exportDirectory.set(layout.buildDirectory.dir("custom-exports"))
             }
             """.formatted(support, jackson, language));
-        var tests = Files.createDirectories(project.resolve("src/test/java"));
-        Files.writeString(tests.resolve("StockTest.java"), """
-            import org.junit.Test;
-            import static org.assertj.core.api.Assertions.assertThat;
-            import sample.StockState;
-
-            public class StockTest {
-                @Test public void replaysTypedRows() {
-                    try (var states = StockState.stream()) {
-                        var rows = states.toList();
-                        assertThat(rows).hasSize(2);
-                        var first = rows.stream().filter(StockState::accepted).findFirst().orElseThrow();
-                        assertThat(first.label()).isEqualTo(StockState.Label.FIRST);
-                        assertThat(first.contents().contains("build.gradle")).isTrue();
-                        var second = rows.stream().filter(row -> !row.accepted()).findFirst().orElseThrow();
-                        assertThat(second.label()).isEqualTo(StockState.Label.SECOND);
-                        assertThat(second.contents()).isEqualTo(java.util.List.of("src/App.java"));
-                    }
-                }
-            }
-            """);
+        fixture("StockTest.java", "src/test/java/StockTest.java");
 
         String task = ":generate" + taskSuffix + "Bindings";
         String verifier = ":" + language + "Check";
@@ -1420,7 +1376,10 @@ class VerificationPluginTest {
         Path file = project.resolve(filename);
         Files.createDirectories(file.getParent());
         try (var input = resource("verifiers/" + resource)) {
-            Files.copy(input, file, StandardCopyOption.REPLACE_EXISTING);
+            // Export and mutation plans have no comment syntax, so remove only documentation markers.
+            var contents = new String(input.readAllBytes(), StandardCharsets.UTF_8)
+                    .replaceAll("(?m)^# (?:tag|end)::[\\w-]+\\[\\]\\R?", "");
+            Files.writeString(file, contents);
         }
     }
 

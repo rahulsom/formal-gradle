@@ -40,6 +40,28 @@ class TlcStatesTest {
     }
 
     @Test
+    void selectsCompletedStatesFromAFile() throws Exception {
+        var path = directory.resolve("completed.dump");
+        Files.writeString(path, """
+                State 1:
+                /\\ phase = "idle"
+                /\\ passed = FALSE
+                State 2:
+                /\\ phase = "done"
+                /\\ passed = TRUE
+                """);
+        // tag::tlc-stream[]
+        try (var states = TlcStates.stream(path, List.of("phase", "passed"))) {
+            var completed =
+                    states.filter(state -> state.get("phase").equals("done")).toList();
+            assertThat(completed)
+                    .singleElement()
+                    .satisfies(state -> assertThat(state.get("passed")).isEqualTo("TRUE"));
+        }
+        // end::tlc-stream[]
+    }
+
+    @Test
     void streamsWithoutParsingTheWholeDump() throws Exception {
         var dump = directory.resolve("lazy.dump");
         Files.writeString(dump, "State 1:\n/\\ name = \"valid\"\nState 2:\n/\\ other = TRUE\n");

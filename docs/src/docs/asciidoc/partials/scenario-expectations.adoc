@@ -1,0 +1,33 @@
+== Scenario Expectations and Conformance Exports
+
+Verifier execution is independent of the Java plugin and of application policy.
+The plugins do not create application source sets or add verifier distributions to application classpaths.
+Models, expected outcomes, and value mappings remain in the consumer project.
+Custom `commandLine` launchers retain their existing argument and exit-status contract and bypass built-in expectation handling and export generation.
+
+=== Java test inputs
+
+When `exportStates` is enabled and the Java plugin is applied, the standard `test` task depends on the verifier and tracks every `**/*.dump` and `**/*.tsv` file below the export directory.
+Adding another model export requires no extra test input declaration.
+The plugin passes `formal.<language>.exportDirectory` to the test JVM, using the configured directory or the default `build/formal/<language>`.
+Application tests resolve their model filenames relative to that directory:
+
+[source,java]
+----
+include::{verifiers-dir}/StockCasesTest.java[tag=export-directory,indent=0]
+----
+
+Alloy and Allium use `formal.alloy.exportDirectory` and `formal.allium.exportDirectory` respectively.
+Disabling exports leaves `test` independent of the verifier.
+Built-in verifiers stage exports and publish them only after all selected specifications succeed.
+When an export directory is configured for built-in verification, report and export directories must be separate and neither may contain the other.
+This validation also applies when exports are disabled because verification removes previous generated exports.
+Overlapping paths are rejected before verification or cleanup begins.
+Report roots must not be symbolic links, including for custom launchers and when no export directory is configured.
+Built-in verification also rejects symbolic links used directly as export roots.
+Symbolic links in parent paths are supported when cleanup cannot remove them.
+A failed built-in verification discards staged cases and removes previous generated exports.
+Running built-in verification with exports disabled also removes previous generated cases.
+Custom launchers retain ownership of their export directories.
+Custom exporters must wire their own task dependencies; built-in Allium snapshot exports need no additional test wiring.
+Models, fixture conversion, and policy assertions remain application-owned.

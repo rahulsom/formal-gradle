@@ -1,0 +1,6 @@
+# tag::alloy-export-plan[]
+input availability Availability
+output available available
+strings contents artifacts availability
+map availability InStock=ready SoldOut=empty
+# end::alloy-export-plan[]

@@ -1,0 +1,238 @@
+== Configuration Reference
+
+Each applied plugin creates an extension named `allium`, `tlaplus`, or `alloy`.
+Configure its Gradle properties with `set(...)`; list properties also support `add(...)` and `addAll(...)`.
+Calling `set(...)` on a list replaces its defaults.
+Properties exposed by the shared extension only affect the verifiers listed below.
+
+=== Shared extension options
+
+[cols="1,1,2,3",options="header"]
+|===
+|Option |Applies to |Default |Behavior
+
+|`sourceDirectory`
+|All
+|`src/main/<language>`
+|Root for specification discovery and source-relative report, export, and binding paths.
+
+|`includes`
+|All
+|Allium: `**/*.allium`; TLC: `**/*.cfg`; Alloy: `**/*.als`
+|Ant-style patterns relative to `sourceDirectory`.
+Custom patterns further restrict the language's files; they do not select files in another language.
+
+|`excludes`
+|All
+|Empty list
+|Ant-style patterns removed from the included files.
+Excluded helper modules can still be imported by selected specifications.
+
+|`commandLine`
+|All
+|Empty list
+|Executable and argument prefix for a custom launcher.
+An empty list provisions the distribution from `<language>Tool`.
+See <<_local_launchers>> for the generated arguments and behavior changes.
+
+|`toolSha256`
+|All built-in launchers
+|TLC 1.7.4: plugin-supplied SHA-256; otherwise unset
+|Optional hexadecimal SHA-256 pin checked against the resolved archive or JAR before launching or extracting it.
+Allium also performs its mandatory upstream or mirror checksum verification.
+Custom launchers bypass this pin.
+
+|`jvmArguments`
+|Built-in TLC and Alloy
+|`["-Xmx512m"]`
+|Arguments inserted before the Java launcher’s `-jar` or `-cp` option.
+Native Allium and custom launchers do not use these arguments.
+
+|`exportStates`
+|All
+|`false`
+|Wires the verification dependency and exported-file inputs into the standard Java `test` task when that task exists.
+Built-in launchers generate primary TLC states or Allium/Alloy tables; custom launchers must produce their own export files.
+Built-in Allium requires a sibling `.export` plan for every selected specification.
+Built-in Alloy exports models with a sibling plan and an `Export` command.
+
+|`exportDirectory`
+|All
+|`build/formal/<language>`
+|Root for `.dump` and `.tsv` exports consumed by Java tests.
+The plugin passes its absolute path to Java tests as `formal.<language>.exportDirectory` when exports are enabled.
+Built-in verification removes previous exports even when exports are disabled.
+For built-in verification, the directory must not be a symbolic link or overlap the report root.
+Custom launchers own their export generation and cleanup.
+
+|`generateBindings`
+|All
+|`true`
+|Enables the binding generation task and its Java test source wiring.
+Set to `false` to stop generation and remove previously generated bindings on the next generation-task execution.
+This does not disable verification or state exports.
+
+|`bindingPackage`
+|All
+|Unset
+|Default Java package for inferred bindings and opt-in discovery from selected specifications.
+Sibling `.bindings` schemas can override the package.
+Complete schemas also work without this option.
+|===
+
+=== Language-specific extension options
+
+[cols="1,1,2,3",options="header"]
+|===
+|Option |Extension |Default |Behavior
+
+|`arguments`
+|`tlaplus`
+|`["-workers", "1", "-seed", "1", "-fp", "0", "-fpmem", "0.1"]`
+|TLC options before the plugin-generated model, metadata, and export arguments.
+Use `addAll(...)` to retain the defaults when adding options.
+Custom launchers do not use this list.
+Counterexample exports restrict which TLC options are allowed.
+
+|`exportCounterexamples`
+|`tlaplus`
+|`false`
+|Exports ordered witnesses for expected `.counterexample.cfg` scenarios.
+Requires the built-in TLC launcher and full breadth-first traces.
+Can be enabled independently of `exportStates`; either export option wires Java test inputs.
+
+|`requireExpectations`
+|`alloy`
+|`false`
+|Requires each command to declare `expect 0` or `expect 1` and match that satisfiability.
+Either this option or `exportStates` selects the isolated SAT4J runner and enforces expectations.
+Custom launchers bypass this handling.
+
+|`commands`
+|`allium`
+|`["check"]`
+|Nonempty list of `check`, `analyse`, `plan`, or `parse` commands.
+The built-in launcher validates their JSON diagnostics and adds `parse` automatically for finite export plans.
+Custom launchers supply their own command prefix and bypass this list.
+
+|`downloadBaseUrl`
+|`allium`
+|The `formal.allium.downloadBaseUrl` Gradle property, otherwise the upstream GitHub Releases URL
+|Base URL for archive checksum lookup.
+Supports HTTP, HTTPS, and local `file:` checksum sources.
+Setting this property alone does not register or change an artifact repository.
+`allium.repository(url)` sets both the repository and this property; a later explicit assignment overrides the checksum URL.
+|===
+
+This example pins the default TLC 1.7.4 JAR and runs both JVM verifiers with a 256 MB heap.
+Change or remove the pin when selecting a different distribution.
+
+[source,kotlin]
+----
+include::{examples-dir}/runtime-options.gradle.kts[tag=runtime-options]
+----
+
+=== Repository helpers and tool dependencies
+
+`repository()` registers the verifier's upstream repository.
+`repository(url)` registers an HTTPS or `file:` mirror; both helpers use exclusive content filters for the tool's coordinates.
+Call a helper once during project configuration.
+For settings-owned repositories, declare repositories in `settings.gradle.kts` instead.
+Applying a plugin does not register repositories automatically.
+
+[cols="1,2,2",options="header"]
+|===
+|Configuration |Default dependency |Upstream repository
+
+|`tlaplusTool`
+|`org.lamport:tla2tools:1.7.4@jar`
+|`https://github.com/tlaplus/tlaplus/releases/download`
+
+|`alliumTool`
+|`allium.distribution("3.10.0")`
+|`https://github.com/juxt/allium-tools/releases/download`
+
+|`alloyTool`
+|`org.alloytools:org.alloytools.alloy.dist:6.2.0@jar`
+|Maven Central
+|===
+
+Each tool configuration resolves exactly one artifact and disables transitive dependency resolution.
+Declaring a dependency replaces the default dependency for that configuration.
+`allium.distribution(version)` accepts a release version without the leading `v` and returns coordinates with the running platform's classifier and archive extension.
+Allium provisioning requires a release version from module coordinates; use `commandLine` for an already installed executable.
+Local JAR file dependencies work for TLC and Alloy.
+Use `toolSha256` to pin them when needed; a versionless local TLC JAR does not receive the default release's checksum pin.
+
+The internal `formalVerificationSupport` configuration adds the support library to Java `testImplementation` with the plugin version as a preference.
+An explicit `testImplementation` dependency version overrides that preference.
+The verifier distributions remain separate from application classpaths.
+
+=== Task configuration
+
+The plugins register `alliumCheck`, `tlc`, and `alloyCheck` as `VerificationTask` tasks.
+All applied verifiers are dependencies of `check`.
+Tasks with matching specifications rerun verification on each invocation; they do not reuse build-cache results.
+Tasks without specifications skip execution, with previous built-in exports cleaned up when necessary.
+
+Configure source selection and verification policy on the extension.
+The task also exposes output and provisioning locations that have no extension counterpart:
+
+[cols="1,2,3",options="header"]
+|===
+|Task option |Default |Behavior
+
+|`reportDirectory`
+|`build/reports/<language>`
+|Root for logs, TLC metadata, Alloy witnesses, and additional CLI reports.
+Each verification clears this directory before writing new reports.
+Must not be a symbolic link or overlap the built-in export root.
+
+|`toolDirectory`
+|`build/tools/<language>`
+|Cache root for checksum-verified, extracted Allium launchers, with one subdirectory per release.
+TLC and Alloy launch their resolved JARs directly and do not use this directory.
+|===
+
+Place the import at the top of `build.gradle.kts`.
+This example changes the locations for each applied verifier task:
+
+[source,kotlin]
+----
+include::{examples-dir}/task-directories.gradle.kts[tags=task-import;task-directories]
+----
+
+Other task properties are normally supplied by the plugin:
+
+* `sourceDirectory`, `commandLine`, `toolSha256`, `jvmArguments`, `arguments`, `exportStates`, `exportCounterexamples`, `requireExpectations`, `exportDirectory`, and `downloadBaseUrl` receive the corresponding extension values when applicable.
+* `alliumCommands` receives `allium.commands`.
+* `specifications` contains the language files selected by the extension's include and exclude patterns.
+  `modelFiles` tracks the source tree, including imported modules and export plans.
+* `tool` identifies Allium, TLC, or Alloy.
+  `toolFile` and `toolVersion` come from the resolved tool dependency and remain unset when provisioning is unnecessary.
+  File dependencies have an empty version.
+* `offline` reflects Gradle's `--offline` option and prevents network checksum retrieval while allowing verified cached Allium launchers and file mirrors.
+* `runnerClasspath` points to the plugin's isolated Alloy runner code and is combined with the resolved Alloy distribution when expectations or exports are enabled.
+
+The binding generation tasks write to the following directories and add them to the standard Java test source set:
+
+* `generateTlcBindings`: `build/generated/sources/tlc/test/java`.
+* `generateAlliumBindings`: `build/generated/sources/allium/test/java`.
+* `generateAlloyBindings`: `build/generated/sources/alloy/test/java`.
+
+These generation tasks are configured through `generateBindings`, `bindingPackage`, source selection, and sibling schema/export files.
+Generation does not execute a verifier; exported-state dependencies are handled separately by the Java `test` task.
+
+=== Gradle properties and environment
+
+`formal.allium.downloadBaseUrl` supplies the default Allium checksum URL.
+When using the documented settings repository example, the same Gradle property also selects its Ivy artifact URL.
+Use `allium.repository(url)` to configure both values through a project-owned repository instead.
+
+`FORMAL_ALLIUM_GITHUB_TOKEN` authenticates GitHub release metadata requests used for Allium checksums.
+It is removed from the environment of launched verifier processes.
+It does not configure Gradle artifact repository credentials.
+
+`--offline` requires cached verifier artifacts or local repositories.
+For Allium, an extracted launcher must also have a valid checksum receipt, or the archive must be verifiable through a local mirror.
+Use `--continue` when you want other language tasks to run after one verifier fails.

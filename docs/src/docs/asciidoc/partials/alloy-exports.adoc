@@ -1,0 +1,35 @@
+=== Alloy command expectations and exports
+
+[source,kotlin]
+----
+include::{examples-dir}/alloy-exports.gradle.kts[tag=alloy-exports]
+----
+
+Either option selects the isolated Java runner with SAT4J.
+Every command must then declare `expect 0` or `expect 1`, and its satisfiability must match that declaration.
+No commands, unspecified expectations, solver errors, and mismatched expectations fail the task.
+Without either option, the existing Alloy CLI behavior is retained.
+The runner uses the version resolved from `alloyTool`; the distribution is not loaded into the Gradle daemon.
+
+A satisfiable command named `Export` can export data using a sibling `<Module>.export` plan when exports are enabled.
+The result is `<Module>.states.tsv` under `build/formal/alloy`, preserving source-relative directories.
+Logs and satisfiable XML witnesses remain in the per-specification report directory.
+Each nonblank plan line contains an operation, a column name, and an expression or mapping.
+
+[source,text]
+----
+include::{verifiers-dir}/AlloyStock.export[tag=alloy-export-plan]
+----
+
+`input` enumerates singleton child signatures of the named parent signature.
+The runner evaluates every input combination within the solved instance.
+`output` calls a predicate or function with all input arguments in declaration order.
+`fixture` calls a predicate or string-valued function with explicitly named input columns.
+`strings` exports a string-valued relation as a JSON array, including an empty or singleton relation.
+`constant` exports literal text.
+Booleans use `TRUE` and `FALSE`; singleton atoms retain their names without instance suffixes.
+`map` applies explicit space-separated `source=destination` substitutions to the named column.
+`replace` applies a literal substitution, for example `replace display_name _ -`.
+Conversions depend on plan instructions, never on application field names or particular atom names.
+String-valued functions must be reachable from the export command so Alloy includes their string literals in the solved instance.
+These exports evaluate expressions over that instance; they do not enumerate every possible Alloy instance.

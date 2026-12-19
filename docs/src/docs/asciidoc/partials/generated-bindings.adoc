@@ -1,0 +1,81 @@
+=== Generated Java state bindings
+
+Set `bindingPackage` to generate Java test bindings directly from selected specifications.
+The generator processes primary TLC configurations and Allium or Alloy models with sibling `.export` plans.
+Enable state exports to make the data available to the test JVM.
+
+[source,kotlin]
+----
+include::{examples-dir}/generated-bindings.gradle.kts[tag=generated-bindings]
+----
+
+The same convention applies in the `allium` and `alloy` blocks.
+Set `generateBindings.set(false)` on a verifier to disable generation.
+
+Inference reads source and export plans without running any verifier.
+
+* TLC recognizes direct variable memberships in a conjunctive `TypeOK`.
+  It supports `BOOLEAN`, `Nat`, `Int`, integer ranges, `STRING`, nonempty sets of string or integer literals and names defined as those domains.
+  It also recognizes `Seq(Int)`, `Seq(Nat)`, and `Seq(STRING)`.
+  A model can define `BindingTypeOK` using the same syntax to select just the variables listed there.
+  When present, it takes precedence over `TypeOK` for inference.
+* Allium uses the `input` and `output` directives to find fields in a single entity.
+  It recognizes Boolean and string declarations and literals, named enums as strings, and nonempty string list literals.
+* Alloy infers text for `input` and `constant` columns and string lists for `strings` columns.
+  For `output` and `fixture`, it recognizes local predicates as Boolean and local functions with scalar `String` returns.
+  Scalar `Int` inference applies to `output` columns.
+  The `fixture` exporter supports predicates and string-valued functions.
+* TSV scalar formatting transforms produce text bindings.
+  Configure Java enum names and mappings explicitly.
+
+Use an optional sibling schema such as `inventory/Stock.bindings` to select fields or override types.
+A field name by itself keeps the inferred type.
+A schema can override the configured Java package.
+A schema with a complete package and field declarations also works without `bindingPackage`.
+
+[source,text]
+----
+include::{verifiers-dir}/Stock.bindings[tag=binding-schema]
+----
+
+The optional first line declares the Java package.
+Each following line selects an exported variable or column.
+A type on that line overrides inference.
+A schema that only declares a package infers all fields.
+Unsupported or ambiguous fields require an explicit type.
+Supported types are `int`, `boolean`, `string`, `int[]`, `string[]`, `enum`, and `enum[]`.
+The tuple types produce immutable Java lists, including empty tuples.
+Enum fields declare a Java enum name followed by one or more `JAVA_CONSTANT=exportedValue` mappings.
+Use the decoded TLC string or the TSV value after export formatting.
+Blank lines and lines beginning with `#` are ignored.
+
+`generateTlcBindings`, `generateAlliumBindings`, and `generateAlloyBindings` each produce a record named after the model with a `State` suffix.
+They add the generated sources to the standard Java test source set.
+For Allium and Alloy, generation validates schema fields against the sibling `.export` plan, using the column names emitted in the table header.
+A schema can select a subset of the exported columns.
+TSV list fields are decoded from JSON arrays, and Boolean fields use `TRUE` and `FALSE`.
+The generation tasks run before test compilation.
+The verifiers run through the existing test export dependencies.
+
+[source,java]
+----
+include::{verifiers-dir}/StockTest.java[tag=binding-stream,indent=0]
+----
+
+This table example selects the `accepted`, `contents`, and `label` fields in its binding schema.
+Use `StockState.stream()` to read every state.
+The generated TLC companion, such as `StockCases`, provides `matching(...)` to filter on raw TLC variables, including variables the record omits.
+For example, if your model uses a Boolean `done` flag, select it explicitly and use `distinct()` to keep one copy of each record.
+The second selection filters on a raw integer variable named `record`.
+
+[source,java]
+----
+include::{verifiers-dir}/StockCasesTest.java[tags=tlc-matching;tlc-matching-integer,indent=0]
+----
+
+The companion uses the standard TLC state dump produced by `exportStates`.
+
+The reader resolves `inventory/Stock.states.dump` for TLC or `inventory/Stock.states.tsv` for Allium and Alloy under the configured export directory.
+It checks the declared variables or columns and decodes their types as rows are consumed.
+Custom bindings can call `TlcStates.stream(module, requiredVariables, binding)` or `StateTable.stream(language, specification, requiredColumns, binding)`.
+Both also accept an explicit `Path` through their three-argument overloads.

@@ -1,3 +1,4 @@
+// tag::tool-repositories.settings[]
 dependencyResolutionManagement {
     repositories {
         mavenCentral()
@@ -26,3 +27,4 @@ dependencyResolutionManagement {
         }
     }
 }
+// end::tool-repositories.settings[]
