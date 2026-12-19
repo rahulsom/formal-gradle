@@ -3,6 +3,7 @@ package com.github.rahulsom.formal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -134,6 +135,174 @@ class VerificationPluginDefaultsTest {
         project.getPluginManager().apply("java");
         assertThat(project.getConfigurations().getByName("testImplementation").getAllDependencies())
                 .hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Analyse,analyse", "Plan,plan", "Parse,parse"})
+    void registersIndependentOptInAlliumCommands(String suffix, String command) throws IOException {
+        write("src/main/allium/Stock.allium");
+        project.getPluginManager().apply("io.github.rahulsom.formal.allium");
+        var extension = project.getExtensions().getByType(AlliumExtension.class);
+        extension.getCommands().set(List.of("check", "analyse"));
+        extension.getExportStates().set(true);
+        var task = (VerificationTask) project.getTasks().getByName("allium" + suffix);
+        var check = project.getTasks().getByName("check");
+        assertThat(task.getAlliumCommands().get()).containsExactly(command);
+        assertThat(task.getVerifyAlliumSnapshots().get()).isFalse();
+        assertThat(task.getSpecifications().getFiles())
+                .extracting(File::getName)
+                .containsExactly("Stock.allium");
+        assertThat(task.getExportStates().get()).isFalse();
+        assertThat(task.getReportDirectory().get().getAsFile().toPath())
+                .isEqualTo(projectDirectory.resolve("build/reports/allium" + suffix));
+        assertThat(task.getExportDirectory().get().getAsFile().toPath())
+                .isEqualTo(projectDirectory.resolve("build/formal/allium" + suffix));
+        assertThat(check.getTaskDependencies().getDependencies(check)).noneMatch(dependency -> dependency == task);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"allium,Allium", "tlaplus,Tlc", "alloy,Alloy"})
+    void derivesSchemaPackagesFromTheFinalGroupAndAllowsAnOverride(String language, String suffix) {
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        var extension = (VerificationExtension) project.getExtensions().getByName(language);
+        var generation = (StateBindingsTask) project.getTasks().getByName("generate" + suffix + "Bindings");
+        assertThat(generation.getBindingPackage().get()).isEqualTo("formal.generated." + language);
+        project.setGroup("org.example");
+        assertThat(generation.getBindingPackage().get()).isEqualTo("org.example");
+        for (var group : List.of(
+                "not-a-java.package",
+                "org.example.record",
+                "org.example.var",
+                "org.example.yield",
+                "org.example.sealed",
+                "org.example.permits")) {
+            project.setGroup(group);
+            assertThat(generation.getBindingPackage().get())
+                    .as("fallback for group %s", group)
+                    .isEqualTo("formal.generated." + language);
+        }
+        extension.getBindingPackage().set("explicit.bindings");
+        assertThat(generation.getBindingPackage().get()).isEqualTo("explicit.bindings");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "allium,allium,true", "tlaplus,cfg,true", "alloy,als,true",
+        "allium,allium,false", "tlaplus,cfg,false", "alloy,als,false"
+    })
+    void exportsJavaBindingInputsByDefaultAndAllowsOptingOut(String language, String extension, boolean javaFirst)
+            throws IOException {
+        write("src/main/" + language + "/Stock." + extension);
+        write("src/main/" + language + "/Stock.bindings");
+        if (language.equals("tlaplus")) write("src/main/tlaplus/Stock.tla");
+        if (!language.equals("tlaplus")) write("src/main/" + language + "/Stock.export");
+        if (javaFirst) project.getPluginManager().apply("java");
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        project.getPluginManager().apply("java");
+        var configuration = (VerificationExtension) project.getExtensions().getByName(language);
+        var testing = project.getTasks().getByName("test");
+        assertThat(testing.getTaskDependencies().getDependencies(testing))
+                .anySatisfy(task ->
+                        assertThat(task.getName()).isEqualTo(language.equals("tlaplus") ? "tlc" : language + "Check"));
+        assertThat(configuration.getExportStates().get()).isTrue();
+        configuration.getExportStates().set(false);
+        assertThat(configuration.getExportStates().get()).isFalse();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"allium,alliumCheck,allium", "tlaplus,tlc,cfg", "alloy,alloyCheck,als"})
+    void automaticExportsFollowThePrimaryTasksLauncherAndPreserveOverrides(
+            String language, String taskName, String extension) throws IOException {
+        write("src/main/" + language + "/Stock." + extension);
+        write("src/main/" + language + "/Stock.bindings");
+        if (language.equals("tlaplus")) write("src/main/tlaplus/Stock.tla");
+        if (!language.equals("tlaplus")) write("src/main/" + language + "/Stock.export");
+        project.getPluginManager().apply("java");
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        var configuration = (VerificationExtension) project.getExtensions().getByName(language);
+        var verifier = (VerificationTask) project.getTasks().getByName(taskName);
+        var testing = project.getTasks().getByName("test");
+
+        verifier.getCommandLine().set(List.of("local-verifier"));
+        assertThat(configuration.getExportStates().get()).isFalse();
+        assertThat(verifier.getExportStates().get()).isFalse();
+        assertThat(testing.getTaskDependencies().getDependencies(testing)).noneMatch(task -> task == verifier);
+
+        configuration.getCommandLine().set(List.of("extension-verifier"));
+        verifier.getCommandLine().set(List.of());
+        assertThat(configuration.getExportStates().get()).isTrue();
+        assertThat(verifier.getExportStates().get()).isTrue();
+        assertThat(testing.getTaskDependencies().getDependencies(testing))
+                .anySatisfy(task -> assertThat(task).isSameAs(verifier));
+
+        configuration.getExportStates().set(false);
+        assertThat(verifier.getExportStates().get()).isFalse();
+        verifier.getCommandLine().set(List.of("local-verifier"));
+        configuration.getExportStates().set(true);
+        assertThat(verifier.getExportStates().get()).isTrue();
+        verifier.getExportStates().set(false);
+        assertThat(verifier.getExportStates().get()).isFalse();
+        assertThat(testing.getTaskDependencies().getDependencies(testing)).noneMatch(task -> task == verifier);
+        var arguments = ((org.gradle.api.tasks.testing.Test) testing)
+                .getJvmArgumentProviders().stream()
+                        .filter(ExportedStatesArguments.class::isInstance)
+                        .map(ExportedStatesArguments.class::cast)
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(arguments.asArguments()).isEmpty();
+
+        if (configuration instanceof TlaPlusExtension tlaplus) {
+            tlaplus.getExportCounterexamples().set(true);
+            verifier.getExportCounterexamples().set(false);
+            assertThat(testing.getTaskDependencies().getDependencies(testing)).noneMatch(task -> task == verifier);
+            assertThat(arguments.asArguments()).isEmpty();
+            tlaplus.getExportCounterexamples().set(false);
+            verifier.getExportCounterexamples().set(true);
+        } else {
+            configuration.getExportStates().set(false);
+            verifier.getExportStates().set(true);
+        }
+        verifier.getExportDirectory()
+                .set(project.getLayout().getBuildDirectory().dir("task-exports"));
+        assertThat(testing.getTaskDependencies().getDependencies(testing))
+                .anySatisfy(task -> assertThat(task).isSameAs(verifier));
+        assertThat(arguments.asArguments())
+                .containsExactly(
+                        "-Dformal." + language + ".exportDirectory=" + projectDirectory.resolve("build/task-exports"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "allium,allium,no-schema", "tlaplus,cfg,no-schema", "alloy,als,no-schema",
+        "allium,allium,no-java", "tlaplus,cfg,no-java", "alloy,als,no-java",
+        "allium,allium,custom", "tlaplus,cfg,custom", "alloy,als,custom",
+        "allium,allium,disabled", "tlaplus,cfg,disabled", "alloy,als,disabled"
+    })
+    void keepsUnconsumedAndCustomExportsOptIn(String language, String extension, String mode) throws IOException {
+        write("src/main/" + language + "/Stock." + extension);
+        if (!mode.equals("no-schema")) write("src/main/" + language + "/Stock.bindings");
+        if (language.equals("tlaplus")) write("src/main/tlaplus/Stock.tla");
+        if (!language.equals("tlaplus")) write("src/main/" + language + "/Stock.export");
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        if (!mode.equals("no-java")) project.getPluginManager().apply("java");
+        var configuration = (VerificationExtension) project.getExtensions().getByName(language);
+        if (mode.equals("custom")) configuration.getCommandLine().set(List.of("local-verifier"));
+        if (mode.equals("disabled")) configuration.getGenerateBindings().set(false);
+        assertThat(configuration.getExportStates().get()).isFalse();
+    }
+
+    @Test
+    void doesNotAutomaticallyRequireMissingAlliumExportPlans() throws IOException {
+        write("src/main/allium/Stock.allium");
+        write("src/main/allium/Stock.bindings");
+        write("src/main/allium/Stock.export");
+        write("src/main/allium/Other.allium");
+        project.getPluginManager().apply("java");
+        project.getPluginManager().apply("io.github.rahulsom.formal.allium");
+        var configuration = project.getExtensions().getByType(AlliumExtension.class);
+        assertThat(configuration.getExportStates().get()).isFalse();
+        configuration.getExportStates().set(true);
+        assertThat(configuration.getExportStates().get()).isTrue();
     }
 
     @ParameterizedTest

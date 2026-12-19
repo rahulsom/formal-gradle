@@ -8,11 +8,6 @@ A file ending in `.counterexample.cfg` must declare exactly one invariant on an 
 It passes only when TLC exits with code 12 and reports that specific invariant as violated.
 A parse failure, a different violated invariant, or no counterexample fails verification.
 
-[source,kotlin]
-----
-include::{examples-dir}/tlc-scenarios.gradle.kts[tag=tlc-scenarios]
-----
-
 With `exportStates` enabled, primary sibling `<Module>.cfg` configurations produce `<Module>.states.dump` under `build/formal/tlaplus`, preserving source-relative module directories.
 Scenario configs are checked without producing duplicate primary exports.
 `exportDirectory` changes the export root; metadata and logs remain under the report directory.

@@ -654,6 +654,132 @@ class VerificationPluginTest {
     }
 
     @Test
+    void followsTheCounterTutorialsAndDetectsModelAndImplementationFailures() throws Exception {
+        Files.delete(project.resolve("build.gradle.kts"));
+        appendExample("tutorial-tlaplus.gradle.kts", "build.gradle.kts");
+        var buildFile = project.resolve("build.gradle.kts");
+        var build = Files.readString(buildFile).replace(" version \"VERSION\"", "");
+        Files.writeString(buildFile, build);
+        fixture("Counter.tla", "src/main/tlaplus/Counter.tla");
+        fixture("Passing.cfg", "src/main/tlaplus/Counter.cfg");
+
+        assertOutcome(runner("tlc").build(), ":tlc", SUCCESS);
+        assertReportContains("tlaplus/Counter.cfg", "No error has been found");
+        fixture("Failing.cfg", "src/main/tlaplus/Counter.cfg");
+        assertOutcome(runner("tlc").buildAndFail(), ":tlc", FAILED);
+        assertReportContains("tlaplus/Counter.cfg", "Invariant AlwaysZero is violated", "n = 0", "n = 1");
+        fixture("Passing.cfg", "src/main/tlaplus/Counter.cfg");
+        assertOutcome(runner("check").build(), ":tlc", SUCCESS);
+
+        enableTutorialJava();
+        appendExample("tutorial-test-dependencies.gradle.kts", "build.gradle.kts");
+        useCheckoutSupportLibrary();
+        fixture("Counter.bindings", "src/main/tlaplus/Counter.bindings");
+        fixture("BinaryCounter.java", "src/main/java/sample/BinaryCounter.java");
+        fixture("CounterConformanceTest.java", "src/test/java/sample/CounterConformanceTest.java");
+
+        var passing = runner("test").build();
+        assertOutcome(passing, ":tlc", SUCCESS);
+        assertOutcome(passing, ":generateTlcBindings", SUCCESS);
+        assertOutcome(passing, ":test", SUCCESS);
+        assertThat(project.resolve("build/formal/tlaplus/Counter.states.dump")).isRegularFile();
+
+        var implementation = project.resolve("src/main/java/sample/BinaryCounter.java");
+        Files.writeString(implementation, Files.readString(implementation).replace("return 0;", "return 1;"));
+        assertOutcome(runner("test").buildAndFail(), ":test", FAILED);
+        fixture("BinaryCounter.java", "src/main/java/sample/BinaryCounter.java");
+        assertOutcome(runner("test").build(), ":test", SUCCESS);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"allium,Allium,allium", "alloy,Alloy,als"})
+    void followsTheTableConformanceTutorialsAndDetectsImplementationFailures(
+            String language, String taskSuffix, String extension) throws Exception {
+        var buildFile = project.resolve("build.gradle.kts");
+        Files.delete(buildFile);
+        appendExample("tutorial-" + language + ".gradle.kts", "build.gradle.kts");
+        var build = Files.readString(buildFile).replace(" version \"VERSION\"", "");
+        Files.writeString(buildFile, build);
+        enableTutorialJava();
+        appendExample("tutorial-test-dependencies.gradle.kts", "build.gradle.kts");
+        useCheckoutSupportLibrary();
+        var models = "src/main/" + language + "/";
+        if (language.equals("alloy")) fixture("TutorialItems.als", models + "Items.als");
+        fixture("Semantics." + extension, models + "Decision." + extension);
+        fixture("Tutorial" + taskSuffix + "Decision.export", models + "Decision.export");
+        fixture("DecisionPolicy.java", "src/main/java/sample/DecisionPolicy.java");
+        var withoutBindings = runner("test", "--configuration-cache").build();
+        assertThat(withoutBindings.task(":" + language + "Check")).isNull();
+        assertOutcome(withoutBindings, ":test", NO_SOURCE);
+
+        fixture("TutorialDecision.bindings", models + "Decision.bindings");
+        fixture("DecisionConformanceTest.java", "src/test/java/sample/DecisionConformanceTest.java");
+
+        var passing = runner("test", "--configuration-cache").build();
+        assertOutcome(passing, ":generate" + taskSuffix + "Bindings", SUCCESS);
+        assertOutcome(passing, ":" + language + "Check", SUCCESS);
+        assertOutcome(passing, ":test", SUCCESS);
+        var exported = project.resolve("build/formal/" + language + "/Decision.states.tsv");
+        assertThat(StateTable.read(exported, List.of("x", "y", "mode", "allowed")))
+                .hasSize(12);
+        var cached = runner("test", "--configuration-cache").build();
+        assertOutputContains(cached, "Reusing configuration cache.");
+
+        var implementation = project.resolve("src/main/java/sample/DecisionPolicy.java");
+        Files.writeString(implementation, Files.readString(implementation).replace("x && y", "x || y"));
+        var failed = runner("test").buildAndFail();
+        assertOutcome(failed, ":" + language + "Check", SUCCESS);
+        assertOutcome(failed, ":test", FAILED);
+        assertThat(Files.readString(project.resolve("build/test-results/test/TEST-sample.DecisionConformanceTest.xml")))
+                .contains("<failure", "DecisionState[");
+        fixture("DecisionPolicy.java", "src/main/java/sample/DecisionPolicy.java");
+        assertOutcome(runner("test").build(), ":test", SUCCESS);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"allium,alliumCheck,Semantics.allium,Decision.allium", "alloy,alloyCheck,TutorialItems.als,Items.als"})
+    void followsTheAlliumAndAlloyTutorialsAndRecoversFromFailures(
+            String language, String task, String modelFixture, String modelName) throws IOException {
+        var buildFile = project.resolve("build.gradle.kts");
+        Files.delete(buildFile);
+        appendExample("tutorial-" + language + ".gradle.kts", "build.gradle.kts");
+        Files.writeString(buildFile, Files.readString(buildFile).replace(" version \"VERSION\"", ""));
+        var modelPath = "src/main/" + language + "/" + modelName;
+        fixture(modelFixture, modelPath);
+
+        assertOutcome(runner(task).build(), ":" + task, SUCCESS);
+        if (language.equals("allium")) {
+            assertReportContains(
+                    "allium/Decision.allium",
+                    "allium.rule.unreachableTrigger",
+                    "\"severity\": \"info\"",
+                    "\"findings\": []");
+            fixture("UnusedEntity.allium", "src/main/allium/Unused.allium");
+        } else {
+            assertReportContains("alloy/Items.als", "2 command expectations passed");
+            assertThat(Files.readString(report("alloy/Items.als/Items/001-HasItem.log")))
+                    .contains("SAT=1; expected=1");
+            assertThat(Files.readString(report("alloy/Items.als/Items/002-ExactlyOneItem.log")))
+                    .contains("SAT=0; expected=0");
+            var model = project.resolve(modelPath);
+            Files.writeString(model, Files.readString(model).replace("#Item = 1", "no Item"));
+        }
+
+        assertOutcome(runner(task).buildAndFail(), ":" + task, FAILED);
+        if (language.equals("allium")) {
+            assertReportContains("allium/Unused.allium", "allium.entity.unused");
+            Files.delete(project.resolve("src/main/allium/Unused.allium"));
+        } else {
+            assertReportContains("alloy/Items.als", "Unexpected Alloy results");
+            assertThat(Files.readString(report("alloy/Items.als/Items/002-ExactlyOneItem.log")))
+                    .contains("SAT=1; expected=0");
+            assertThat(report("alloy/Items.als/Items/002-ExactlyOneItem.xml")).isRegularFile();
+            fixture(modelFixture, modelPath);
+        }
+        assertOutcome(runner("check").build(), ":" + task, SUCCESS);
+    }
+
+    @Test
     void filtersTlcCasesWithAnExistingBinding() throws Exception {
         useUpstreamRepositories();
         var models = Files.createDirectories(project.resolve("src/main/tlaplus/inventory"));
@@ -697,6 +823,7 @@ class VerificationPluginTest {
             dependencies {
                 testImplementation(files(uri("%s"), uri("%s")))
                 testImplementation("junit:junit:4.13.2")
+                testImplementation("org.assertj:assertj-core:3.27.7")
             }
             tlaplus { exportCounterexamples.set(true) }
             """.formatted(support, jackson));
@@ -799,6 +926,122 @@ class VerificationPluginTest {
         assertOutputContains(cached, "Reusing configuration cache.");
         Files.writeString(model, "sig Item {} run { some Item } for 1 expect 0");
         assertOutcome(runner("alloyCheck", "--offline").buildAndFail(), ":alloyCheck", FAILED);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "allium,alliumCheck,allium", "allium,alliumAnalyse,allium", "allium,alliumPlan,allium",
+        "allium,alliumParse,allium", "tlaplus,tlc,cfg", "alloy,alloyCheck,als"
+    })
+    void selectsDistributionsFromEachTasksEffectiveLauncher(String language, String task, String extension)
+            throws IOException {
+        fixture(
+                switch (language) {
+                    case "tlaplus" -> "Passing.cfg";
+                    case "alloy" -> "Passing.als";
+                    default -> "Valid.allium";
+                },
+                "src/main/" + language + "/Counter." + extension);
+        if (language.equals("tlaplus")) fixture("Counter.tla", "src/main/tlaplus/Counter.tla");
+        var buildFile = project.resolve("build.gradle.kts");
+        Files.writeString(
+                buildFile,
+                "import com.github.rahulsom.formal.VerificationTask\n"
+                        + Files.readString(buildFile) + """
+
+            tasks.named<VerificationTask>("%s") {
+                commandLine.set(listOf("java", "-version"))
+            }
+            """.formatted(task));
+        assertOutcome(runner(task, "--offline", "--configuration-cache").build(), ":" + task, SUCCESS);
+        var cachedCustom = runner(task, "--offline", "--configuration-cache").build();
+        assertOutcome(cachedCustom, ":" + task, SUCCESS);
+        assertOutputContains(cachedCustom, "Reusing configuration cache.");
+
+        useUpstreamRepositories();
+        Files.writeString(buildFile, """
+
+            %s { commandLine.set(listOf("must-not-run")) }
+            tasks.named<VerificationTask>("%s") { commandLine.set(emptyList()) }
+            """.formatted(language, task), StandardOpenOption.APPEND);
+        assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, SUCCESS);
+        var cachedBuiltin = runner(task, "--configuration-cache").build();
+        assertOutcome(cachedBuiltin, ":" + task, SUCCESS);
+        assertOutputContains(cachedBuiltin, "Reusing configuration cache.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"allium,alliumCheck,Stock", "tlaplus,tlc,Counter", "alloy,alloyCheck,Stock"})
+    void selectsAutomaticExportsFromThePrimaryTasksEffectiveLauncher(String language, String task, String model)
+            throws IOException {
+        writeLifecycleModel(language, true);
+        Files.writeString(project.resolve("src/main/" + language + "/" + model + ".bindings"), "value string\n");
+        var buildFile = project.resolve("build.gradle.kts");
+        Files.writeString(
+                buildFile,
+                "import com.github.rahulsom.formal.VerificationTask\n"
+                        + Files.readString(buildFile) + """
+
+            apply(plugin = "java")
+            tasks.named<VerificationTask>("%s") {
+                val expectedExports = providers.gradleProperty("expectedExports").map(String::toBoolean).orElse(false)
+                val actualExports = exportStates
+                commandLine.set(listOf("java", "-version"))
+                doFirst { check(actualExports.get() == expectedExports.get()) }
+            }
+            """.formatted(task));
+        for (var attempt = 0; attempt < 2; attempt++) {
+            var custom = runner(task, "--offline", "--configuration-cache").build();
+            assertOutcome(custom, ":" + task, SUCCESS);
+            if (attempt > 0) assertOutputContains(custom, "Reusing configuration cache.");
+            assertThat(hasFiles(project.resolve("build/formal/" + language))).isFalse();
+        }
+
+        useUpstreamRepositories();
+        Files.writeString(buildFile, """
+
+            %s { commandLine.set(listOf("must-not-run")) }
+            tasks.named<VerificationTask>("%s") { commandLine.set(emptyList()) }
+            """.formatted(language, task), StandardOpenOption.APPEND);
+        for (var attempt = 0; attempt < 2; attempt++) {
+            var builtin = runner(task, "--configuration-cache", "-PexpectedExports=true")
+                    .build();
+            assertOutcome(builtin, ":" + task, SUCCESS);
+            if (attempt > 0) assertOutputContains(builtin, "Reusing configuration cache.");
+            assertThat(hasFiles(project.resolve("build/formal/" + language))).isTrue();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Analyse,analyse", "Plan,plan", "Parse,parse"})
+    void runsIndependentAlliumCommandsWithoutEvaluatingExportPlans(String suffix, String command) throws IOException {
+        useUpstreamRepositories();
+        fixture("Valid.allium", "src/main/allium/warehouse/Stock.allium");
+        Files.writeString(project.resolve("src/main/allium/warehouse/Stock.export"), "invalid export plan");
+        var previousReport = report("allium/warehouse/Stock.allium/verification.log");
+        Files.createDirectories(previousReport.getParent());
+        Files.writeString(previousReport, "previous check");
+        var previousExport = project.resolve("build/formal/allium/Stock.states.tsv");
+        Files.createDirectories(previousExport.getParent());
+        Files.writeString(previousExport, "previous export");
+
+        var task = "allium" + suffix;
+        var result = runner(task, "--configuration-cache").build();
+        assertOutcome(result, ":" + task, SUCCESS);
+        assertThat(result.task(":alliumCheck")).isNull();
+        assertThat(report(task + "/warehouse/Stock.allium/" + command + ".json"))
+                .isRegularFile();
+        for (var other : List.of("analyse", "plan", "parse")) {
+            if (!other.equals(command)) {
+                assertThat(report(task + "/warehouse/Stock.allium/" + other + ".json"))
+                        .doesNotExist();
+            }
+        }
+        assertThat(Files.readString(previousReport)).isEqualTo("previous check");
+        assertThat(Files.readString(previousExport)).isEqualTo("previous export");
+        var cached = runner(task, "--configuration-cache").build();
+        assertOutcome(cached, ":" + task, SUCCESS);
+        assertOutputContains(cached, "Reusing configuration cache.");
     }
 
     @Test
@@ -1166,6 +1409,8 @@ class VerificationPluginTest {
     void wiresExportedFilesIntoJavaTests(String language, String verifier, String model, boolean javaFirst)
             throws IOException {
         Files.writeString(project.resolve("build.gradle.kts"), """
+            import com.github.rahulsom.formal.VerificationTask
+
             plugins {
                 %s
                 id("io.github.rahulsom.formal.%s")
@@ -1204,7 +1449,7 @@ class VerificationPluginTest {
                     String directory = System.getProperty("formal.%s.exportDirectory");
                     assertThat(directory != null).isEqualTo(Boolean.getBoolean("expectExports"));
                     if (directory != null) {
-                        assertThat(directory).isEqualTo(new File("build/formal/%s").getAbsolutePath());
+                        assertThat(directory).isEqualTo(new File(System.getProperty("expectDirectory", "build/formal/%s")).getAbsolutePath());
                         assertThat(new File(directory, "nested/First.states.dump").isFile()).isTrue();
                         assertThat(new File(directory, "Other.states.tsv").isFile()).isTrue();
                     }
@@ -1237,6 +1482,44 @@ class VerificationPluginTest {
         assertOutcome(runner("test", "--configuration-cache").build(), ":test", TaskOutcome.UP_TO_DATE);
         Files.delete(directory.resolve("Extra.states.dump"));
         assertOutcome(runner("test", "--configuration-cache").build(), ":test", SUCCESS);
+
+        Files.writeString(project.resolve("build.gradle.kts"), """
+
+            tasks.named<VerificationTask>("%s") { exportStates.set(false) }
+            tasks.test { systemProperty("expectExports", false) }
+            """.formatted(verifier), StandardOpenOption.APPEND);
+        for (var attempt = 0; attempt < 2; attempt++) {
+            var taskDisabled = runner("test", "--configuration-cache").build();
+            assertThat(taskDisabled.task(":" + verifier)).isNull();
+            if (attempt > 0) assertOutputContains(taskDisabled, "Reusing configuration cache.");
+        }
+
+        Files.writeString(
+                project.resolve("build.gradle.kts"), """
+
+            %s { exportStates.set(false) }
+            tasks.named<VerificationTask>("%s") { exportStates.set(true) }
+            tasks.test { systemProperty("expectExports", true) }
+            """.formatted(language, verifier), StandardOpenOption.APPEND);
+        for (var attempt = 0; attempt < 2; attempt++) {
+            var taskEnabled = runner("test", "--configuration-cache").build();
+            assertOutcome(taskEnabled, ":" + verifier, SUCCESS);
+            if (attempt > 0) assertOutputContains(taskEnabled, "Reusing configuration cache.");
+        }
+
+        Files.writeString(project.resolve("build.gradle.kts"), """
+
+            tasks.named<VerificationTask>("%s") {
+                exportDirectory.set(layout.buildDirectory.dir("task-exports"))
+                commandLine.set(listOf("java", layout.projectDirectory.file("Export.java").asFile.absolutePath, exportDirectory.get().asFile.absolutePath))
+            }
+            tasks.test { systemProperty("expectDirectory", "build/task-exports") }
+            """.formatted(verifier), StandardOpenOption.APPEND);
+        for (var attempt = 0; attempt < 2; attempt++) {
+            var relocated = runner("test", "--configuration-cache").build();
+            assertOutcome(relocated, ":" + verifier, SUCCESS);
+            if (attempt > 0) assertOutputContains(relocated, "Reusing configuration cache.");
+        }
     }
 
     @ParameterizedTest
@@ -1322,6 +1605,26 @@ class VerificationPluginTest {
         }
     }
 
+    private void useCheckoutSupportLibrary() throws Exception {
+        // Exercise the checkout's support library before that version is published.
+        var support = TlcStates.class
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI();
+        var jackson = Class.forName("com.fasterxml.jackson.core.JsonFactory")
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI();
+        Files.writeString(
+                project.resolve("build.gradle.kts"), """
+
+            configurations.named("formalVerificationSupport") { dependencies.clear() }
+            dependencies { testImplementation(files(uri("%s"), uri("%s"))) }
+            """.formatted(support, jackson), StandardOpenOption.APPEND);
+    }
+
     private void useSupportLibrary(boolean published) throws IOException {
         var buildFile = project.resolve("build.gradle.kts");
         var build = Files.readString(buildFile).replace("plugins {", "plugins {\n    java");
@@ -1380,6 +1683,14 @@ class VerificationPluginTest {
             var contents = new String(input.readAllBytes(), StandardCharsets.UTF_8)
                     .replaceAll("(?m)^# (?:tag|end)::[\\w-]+\\[\\]\\R?", "");
             Files.writeString(file, contents);
+        }
+    }
+
+    private void enableTutorialJava() throws IOException {
+        try (var example = resource("examples/tutorial-java-plugin.gradle.kts")) {
+            var buildFile = project.resolve("build.gradle.kts");
+            var snippet = new String(example.readAllBytes(), StandardCharsets.UTF_8);
+            Files.writeString(buildFile, Files.readString(buildFile).replace("plugins {", "plugins {\n" + snippet));
         }
     }
 

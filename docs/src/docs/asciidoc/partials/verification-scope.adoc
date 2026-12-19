@@ -1,0 +1,21 @@
+[[verification-scope]]
+
+=== What bounded verification establishes
+
+The guarantees depend on the language, selected model, configured domain, and execution mode.
+A passing build provides evidence within those bounds.
+
+* TLC explores the reachable states of the configured model.
+  The chosen constants, invariants, and model domain determine what it can establish.
+* Alloy exports evaluate expressions and input combinations within one solved instance.
+  They do not enumerate every possible Alloy instance.
+* Allium export plans enable a restricted finite snapshot evaluator.
+  It enumerates the declared input domain and checks its supported rules and invariants.
+  It does not model event sequences, concurrency, or temporal behavior, and is not a general Allium interpreter or an upstream Allium verification guarantee.
+
+Expected-counterexample scenarios provide evidence that a particular invariant can be violated.
+They are useful for checking that a model detects a deliberately introduced fault.
+They do not change the assertions made by ordinary configurations.
+
+Conformance tests add a separate boundary: they exercise the application values and behaviors selected by the test adapter.
+Agreement on exported cases does not establish equivalence for all inputs or execution histories.

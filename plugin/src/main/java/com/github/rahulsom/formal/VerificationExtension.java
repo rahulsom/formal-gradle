@@ -102,6 +102,9 @@ public abstract class VerificationExtension {
      * When enabled, Java tests depend on verification, track dump and TSV exports, and receive
      * {@code formal.<language>.exportDirectory}.
      * Allium finite snapshot exports require sibling export plans.
+     * Defaults to enabled for Java projects with generated binding consumers and eligible models,
+     * unless binding generation is disabled or a custom launcher is configured.
+     * All selected Allium specifications must have export plans for automatic exports.
      *
      * @return whether the verifier produces conformance data
      */
@@ -114,8 +117,11 @@ public abstract class VerificationExtension {
     public abstract Property<Boolean> getGenerateBindings();
 
     /**
-     * Sets the default Java package and enables automatic binding discovery from selected specifications.
-     * @return the optional Java package for inferred bindings
+     * Overrides the Java package and enables automatic binding discovery from selected specifications.
+     * Without this option, schemas use the project group when it is a valid Java package,
+     * otherwise {@code formal.generated.<language>}.
+     * An explicit package declaration in a schema takes precedence.
+     * @return the optional Java package override and source-discovery opt-in
      */
     public abstract Property<String> getBindingPackage();
 

@@ -1,0 +1,12 @@
+[[_tool_versions]]
+
+=== Select verifier versions
+
+After applying the plugins in the `plugins` block, use `tlaplusTool`, `alloyTool`, or `alliumTool` in `dependencies` to replace that tool's default.
+Each configuration expects one distribution.
+`allium.distribution(version)` selects the archive classifier and extension for the platform running Gradle.
+
+[source,kotlin]
+----
+include::{examples-dir}/tool-versions.gradle.kts[tag=tool-versions]
+----

@@ -71,6 +71,7 @@ public abstract class VerificationTask extends DefaultTask {
         getExportCounterexamples().convention(false);
         getRequireExpectations().convention(false);
         getAlliumCommands().convention(List.of("check"));
+        getVerifyAlliumSnapshots().convention(true);
         try {
             getRunnerClasspath()
                     .from(new File(VerificationTask.class
@@ -139,6 +140,14 @@ public abstract class VerificationTask extends DefaultTask {
      */
     @Input
     public abstract ListProperty<String> getAlliumCommands();
+
+    /**
+     * Whether sibling Allium export plans are checked when state exports are disabled.
+     *
+     * @return whether to verify finite snapshots and mutations independently of exports
+     */
+    @Input
+    public abstract Property<Boolean> getVerifyAlliumSnapshots();
 
     /**
      * The optional directory containing generated conformance data.
@@ -420,10 +429,12 @@ public abstract class VerificationTask extends DefaultTask {
             var commands = new ArrayList<>(getAlliumCommands().get());
             var name = specification.getFileName().toString().replaceFirst("[.]allium$", "");
             var finite = Files.isRegularFile(specification.resolveSibling(name + ".export"));
+            var evaluateSnapshots = finite
+                    && (getVerifyAlliumSnapshots().get() || getExportStates().get());
             if (getExportStates().get() && !finite)
                 throw new GradleException("Allium state export requires a sibling .export plan: " + specification);
             if (commands.isEmpty()) throw new GradleException("At least one Allium command is required");
-            if (finite && !commands.contains("parse")) commands.add("parse");
+            if (evaluateSnapshots && !commands.contains("parse")) commands.add("parse");
             for (var action : commands) {
                 if (!List.of("check", "analyse", "plan", "parse").contains(action))
                     throw new GradleException("Unsupported Allium command: " + action);
@@ -438,7 +449,7 @@ public abstract class VerificationTask extends DefaultTask {
                     failed = true;
                 }
             }
-            if (!failed && finite) {
+            if (!failed && evaluateSnapshots) {
                 var relative = getSourceDirectory().get().getAsFile().toPath().relativize(specification);
                 var output = getExportStates().get()
                         ? exportRoot.resolve(relative.resolveSibling(name + ".states.tsv"))

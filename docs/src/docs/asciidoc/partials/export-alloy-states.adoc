@@ -1,0 +1,17 @@
+[[export-alloy-states]]
+
+=== Check Alloy expectations and export a state table
+
+Declare `expect 0` or `expect 1` on every command.
+For an export, add a satisfiable command named `Export` and a sibling `<Module>.export` plan using the <<_alloy_command_expectations_and_exports,Alloy export plan reference>>.
+
+[source,kotlin]
+----
+include::{examples-dir}/alloy-exports.gradle.kts[tag=alloy-exports]
+----
+
+Run `./gradlew alloyCheck`.
+Inspect `<Module>.states.tsv` under `build/formal/alloy`, preserving source-relative directories.
+Logs and XML witnesses remain under the report directory.
+Java binding consumers enable exports automatically for models with plans.
+For expectation checking without exports, enable `requireExpectations` and set `exportStates` to `false` explicitly.

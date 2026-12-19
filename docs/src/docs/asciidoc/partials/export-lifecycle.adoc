@@ -1,0 +1,23 @@
+[[export-lifecycle]]
+
+=== Why exports follow verification success
+
+Exported states become test inputs, so a failed verification must not leave an older successful export available as current evidence.
+The built-in verifiers therefore stage new exports until all selected specifications in that verification task succeed.
+A failed attempt removes previous generated exports as well as its staged outputs.
+Disabling exports also clears previous generated cases when built-in verification runs.
+This keeps evidence aligned with the current verification result.
+
+Exports become automatic when a Java project declares bindings to consume them.
+This avoids dumping potentially large TLC state spaces for builds that only check models.
+Allium also needs export plans for every selected specification, so its automatic default waits until those plans exist.
+Binding generation already defaults to enabled; ordered counterexample traces remain opt-in because their size depends on the model.
+
+Reports and exports have different lifetimes: reports capture an attempt, while published exports represent a successful batch.
+Their directories must stay separate so refreshing one cannot erase the other.
+The directory and symbolic-link constraints protect both reports and test evidence during cleanup.
+
+Custom launchers manage their own exports because the plugin cannot determine how an external command produces or publishes evidence.
+The consumer is responsible for connecting those outputs to the tests that use them.
+
+See <<_scenario_expectations_and_conformance_exports>> for the exact publication and directory rules, Java task dependencies, and JVM properties.

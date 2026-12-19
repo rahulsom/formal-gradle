@@ -1,11 +1,6 @@
 === Alloy command expectations and exports
 
-[source,kotlin]
-----
-include::{examples-dir}/alloy-exports.gradle.kts[tag=alloy-exports]
-----
-
-Either option selects the isolated Java runner with SAT4J.
+`requireExpectations` or `exportStates` selects the isolated Java runner with SAT4J.
 Every command must then declare `expect 0` or `expect 1`, and its satisfiability must match that declaration.
 No commands, unspecified expectations, solver errors, and mismatched expectations fail the task.
 Without either option, the existing Alloy CLI behavior is retained.

@@ -1,0 +1,7 @@
+input x Flag
+input y Flag
+input mode Mode
+output allowed allowed
+map x On=TRUE Off=FALSE
+map y On=TRUE Off=FALSE
+map mode Red=red Blue=blue Green=green

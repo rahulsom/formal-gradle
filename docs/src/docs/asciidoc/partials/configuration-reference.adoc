@@ -1,11 +1,11 @@
-== Configuration Reference
+=== Configuration Reference
 
 Each applied plugin creates an extension named `allium`, `tlaplus`, or `alloy`.
 Configure its Gradle properties with `set(...)`; list properties also support `add(...)` and `addAll(...)`.
 Calling `set(...)` on a list replaces its defaults.
 Properties exposed by the shared extension only affect the verifiers listed below.
 
-=== Shared extension options
+==== Shared extension options
 
 [cols="1,1,2,3",options="header"]
 |===
@@ -33,7 +33,7 @@ Excluded helper modules can still be imported by selected specifications.
 |Empty list
 |Executable and argument prefix for a custom launcher.
 An empty list provisions the distribution from `<language>Tool`.
-See <<_local_launchers>> for the generated arguments and behavior changes.
+See <<launcher-contract>> for the generated arguments and behavior changes.
 
 |`toolSha256`
 |All built-in launchers
@@ -50,11 +50,16 @@ Native Allium and custom launchers do not use these arguments.
 
 |`exportStates`
 |All
-|`false`
+|Automatic for Java binding consumers; otherwise `false`
 |Wires the verification dependency and exported-file inputs into the standard Java `test` task when that task exists.
 Built-in launchers generate primary TLC states or Allium/Alloy tables; custom launchers must produce their own export files.
 Built-in Allium requires a sibling `.export` plan for every selected specification.
 Built-in Alloy exports models with a sibling plan and an `Export` command.
+The automatic default requires Java, enabled binding generation, a built-in launcher, and at least one selected model with a `.bindings` schema or explicit `bindingPackage` discovery.
+The launcher is taken from the primary verification task, including task-specific `commandLine` overrides.
+Table models also need export plans; Allium requires plans for every selected specification.
+Set this property explicitly to override the automatic default.
+Java test dependencies and export-directory properties follow the primary verification task's effective `exportStates`, `exportCounterexamples` (TLC), and `exportDirectory` settings, including task-specific overrides.
 
 |`exportDirectory`
 |All
@@ -70,17 +75,19 @@ Custom launchers own their export generation and cleanup.
 |`true`
 |Enables the binding generation task and its Java test source wiring.
 Set to `false` to stop generation and remove previously generated bindings on the next generation-task execution.
-This does not disable verification or state exports.
+This does not disable verification.
+It disables automatic state exports, while an explicit `exportStates` setting remains in effect.
 
 |`bindingPackage`
 |All
-|Unset
-|Default Java package for inferred bindings and opt-in discovery from selected specifications.
-Sibling `.bindings` schemas can override the package.
-Complete schemas also work without this option.
+|Unset; schemas use a valid Java package from `project.group`, otherwise `formal.generated.<language>`
+|Overrides the package used by schemas and opts into binding discovery from selected specifications without schemas.
+A package declared in a sibling `.bindings` schema takes precedence.
+Group-derived package components follow the same identifier restrictions as binding schemas.
+Use language-specific overrides when models would otherwise produce the same Java class names.
 |===
 
-=== Language-specific extension options
+==== Language-specific extension options
 
 [cols="1,1,2,3",options="header"]
 |===
@@ -112,6 +119,7 @@ Custom launchers bypass this handling.
 |`allium`
 |`["check"]`
 |Nonempty list of `check`, `analyse`, `plan`, or `parse` commands.
+Configures `alliumCheck`; prefer `alliumAnalyse`, `alliumPlan`, and `alliumParse` for independent commands.
 The built-in launcher validates their JSON diagnostics and adds `parse` automatically for finite export plans.
 Custom launchers supply their own command prefix and bypass this list.
 
@@ -132,7 +140,7 @@ Change or remove the pin when selecting a different distribution.
 include::{examples-dir}/runtime-options.gradle.kts[tag=runtime-options]
 ----
 
-=== Repository helpers and tool dependencies
+==== Repository helpers and tool dependencies
 
 `repository()` registers the verifier's upstream repository.
 `repository(url)` registers an HTTPS or `file:` mirror; both helpers use exclusive content filters for the tool's coordinates.
@@ -168,10 +176,11 @@ The internal `formalVerificationSupport` configuration adds the support library 
 An explicit `testImplementation` dependency version overrides that preference.
 The verifier distributions remain separate from application classpaths.
 
-=== Task configuration
+==== Task configuration
 
-The plugins register `alliumCheck`, `tlc`, and `alloyCheck` as `VerificationTask` tasks.
-All applied verifiers are dependencies of `check`.
+The plugins register `alliumCheck`, `alliumAnalyse`, `alliumPlan`, `alliumParse`, `tlc`, and `alloyCheck` as `VerificationTask` tasks.
+`alliumCheck`, `tlc`, and `alloyCheck` are dependencies of `check` when their plugins are applied.
+The additional Allium tasks are opt-in.
 Tasks with matching specifications rerun verification on each invocation; they do not reuse build-cache results.
 Tasks without specifications skip execution, with previous built-in exports cleaned up when necessary.
 
@@ -185,6 +194,7 @@ The task also exposes output and provisioning locations that have no extension c
 |`reportDirectory`
 |`build/reports/<language>`
 |Root for logs, TLC metadata, Alloy witnesses, and additional CLI reports.
+The additional Allium tasks use `build/reports/<task>` instead.
 Each verification clears this directory before writing new reports.
 Must not be a symbolic link or overlap the built-in export root.
 
@@ -192,6 +202,11 @@ Must not be a symbolic link or overlap the built-in export root.
 |`build/tools/<language>`
 |Cache root for checksum-verified, extracted Allium launchers, with one subdirectory per release.
 TLC and Alloy launch their resolved JARs directly and do not use this directory.
+
+|`verifyAlliumSnapshots`
+|`true` on `alliumCheck`; `false` on the other Allium command tasks
+|Checks sibling finite export plans and mutations, adding `parse` when needed.
+Enabling `exportStates` also requires this evaluation regardless of this setting.
 |===
 
 Place the import at the top of `build.gradle.kts`.
@@ -205,11 +220,13 @@ include::{examples-dir}/task-directories.gradle.kts[tags=task-import;task-direct
 Other task properties are normally supplied by the plugin:
 
 * `sourceDirectory`, `commandLine`, `toolSha256`, `jvmArguments`, `arguments`, `exportStates`, `exportCounterexamples`, `requireExpectations`, `exportDirectory`, and `downloadBaseUrl` receive the corresponding extension values when applicable.
-* `alliumCommands` receives `allium.commands`.
+* `alliumCommands` receives `allium.commands` on `alliumCheck`; the additional Allium tasks select their named command.
+* The additional Allium tasks default `exportStates` to `false` and use `build/formal/<task>` for their own export directories.
 * `specifications` contains the language files selected by the extension's include and exclude patterns.
   `modelFiles` tracks the source tree, including imported modules and export plans.
 * `tool` identifies Allium, TLC, or Alloy.
   `toolFile` and `toolVersion` come from the resolved tool dependency and remain unset when provisioning is unnecessary.
+  Each task's effective `commandLine`, including task-level overrides, determines whether its tool dependency is resolved.
   File dependencies have an empty version.
 * `offline` reflects Gradle's `--offline` option and prevents network checksum retrieval while allowing verified cached Allium launchers and file mirrors.
 * `runnerClasspath` points to the plugin's isolated Alloy runner code and is combined with the resolved Alloy distribution when expectations or exports are enabled.
@@ -223,7 +240,7 @@ The binding generation tasks write to the following directories and add them to 
 These generation tasks are configured through `generateBindings`, `bindingPackage`, source selection, and sibling schema/export files.
 Generation does not execute a verifier; exported-state dependencies are handled separately by the Java `test` task.
 
-=== Gradle properties and environment
+==== Gradle properties and environment
 
 `formal.allium.downloadBaseUrl` supplies the default Allium checksum URL.
 When using the documented settings repository example, the same Gradle property also selects its Ivy artifact URL.

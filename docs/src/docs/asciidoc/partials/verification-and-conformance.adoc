@@ -1,0 +1,18 @@
+[[verification-and-conformance]]
+
+=== Verification and application conformance
+
+Verifier execution is independent of the Java plugin and of application policy.
+The plugins do not create application source sets or add verifier distributions to application classpaths.
+Models, expected outcomes, and value mappings remain in the consumer project.
+Custom `commandLine` launchers retain their existing argument and exit-status contract and bypass built-in expectation handling and export generation.
+
+A verifier checks properties of a specification.
+A conformance test uses exported model states as inputs to application code and asserts that the implementation agrees with the modeled behavior.
+A successful model check alone does not establish that the application implements the model.
+
+The support library and generated bindings handle reading and decoding evidence.
+The consumer chooses the mapping from model values to application inputs and writes the assertions that connect them.
+Keeping those choices in application tests lets the same verifier plugins serve different domains.
+
+Follow the <<read-allium-states-tutorial,Allium>>, <<read-states-tutorial,TLA+>>, or <<read-alloy-states-tutorial,Alloy>> Java conformance tutorial to build that connection.

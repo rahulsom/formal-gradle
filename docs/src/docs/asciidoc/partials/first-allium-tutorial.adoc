@@ -1,0 +1,73 @@
+[[first-allium-tutorial]]
+
+=== Allium tutorial
+
+In this tutorial, you will check a decision specification, inspect a diagnostic, and use exported cases to test a Java implementation.
+You need Java 17 or newer, a compatible Gradle installation, and network access to the Gradle Plugin Portal, GitHub Releases, and Maven Central.
+Automatic Allium downloads support macOS and glibc-based Linux on ARM64 and x86-64, and Windows on x86-64.
+Start in a small Gradle project that already has a wrapper, with no existing build logic to preserve.
+For a new directory, run `gradle init --type basic --dsl kotlin` using your installed Gradle.
+Run every command below from that project's root.
+
+==== Apply the plugin
+
+Put the following in `build.gradle.kts`, replacing `VERSION` with a published version from the link:https://plugins.gradle.org/plugin/io.github.rahulsom.formal.allium[Gradle Plugin Portal].
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-allium.gradle.kts[tag=tutorial-allium]
+----
+
+The repository helper configures both the Allium archive repository and its checksum source.
+The first run downloads and verifies the launcher for your platform.
+
+==== Describe a decision
+
+Create `src/main/allium/Decision.allium`:
+
+[source,text]
+----
+include::{verifiers-dir}/Semantics.allium[]
+----
+
+The decision combines two Boolean inputs according to its mode: both inputs for red, either input for blue, and implication for green.
+The `Decide` rule assigns that result when `Inspect()` occurs.
+The `given` binding connects the rule to the `Decision` entity.
+
+==== Check the specification
+
+[source,shell]
+----
+./gradlew alliumCheck
+----
+
+The build should succeed.
+Open `build/reports/allium/Decision.allium/verification.log` and find `allium.rule.unreachableTrigger` with severity `info`.
+It explains that this standalone example has no local surface or rule supplying the `Inspect` event.
+Informational diagnostics do not fail the task.
+The default Allium command checks CLI diagnostics.
+Checking this file without an export plan does not enumerate its input combinations or establish its `Correct` invariant.
+
+==== Inspect a diagnostic
+
+Create a second file, `src/main/allium/Unused.allium`:
+
+[source,text]
+----
+include::{verifiers-dir}/UnusedEntity.allium[]
+----
+
+Run `./gradlew alliumCheck` again.
+The task should fail because `Item` is declared but never used.
+Open `build/reports/allium/Unused.allium/verification.log` and find `allium.entity.unused`.
+The default `check` command fails on warnings as well as errors.
+This diagnostic is a structural problem in the specification; it is not an invariant counterexample.
+
+Delete `src/main/allium/Unused.allium` and run `./gradlew check`.
+The build should succeed again because the plugin includes `alliumCheck` in Gradle's verification lifecycle.
+
+You have now checked a specification and traced a failed build to an Allium diagnostic.
+Continue with <<analyse-allium>> for additional CLI commands or <<export-allium-states>> to enumerate supported finite snapshots and export Java test inputs.
+Next, use the verified specification to <<read-allium-states-tutorial,test a Java implementation below>>.
+
+include::read-allium-states-tutorial.adoc[leveloffset=+1]

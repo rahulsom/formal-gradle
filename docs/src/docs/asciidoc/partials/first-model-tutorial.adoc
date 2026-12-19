@@ -1,0 +1,73 @@
+[[first-model-tutorial]]
+
+=== TLA+ tutorial
+
+In this tutorial, you will check a two-state counter, inspect an invariant violation, and use exported states to test a Java implementation.
+You need a JDK compatible with your Gradle installation, Java 17 or newer, and network access to the Gradle Plugin Portal, GitHub Releases, and Maven Central.
+Start in a small Gradle project that already has a wrapper, with no existing build logic to preserve.
+For a new directory, run `gradle init --type basic --dsl kotlin` using your installed Gradle.
+Run every command below from that project's root.
+
+==== Apply the plugin
+
+Put the following in `build.gradle.kts`, replacing `VERSION` with a published version of `io.github.rahulsom.formal.tlaplus` from the link:https://plugins.gradle.org/plugin/io.github.rahulsom.formal.tlaplus[Gradle Plugin Portal].
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-tlaplus.gradle.kts[tag=tutorial-tlaplus]
+----
+
+The repository helper lets Gradle resolve the TLC distribution.
+
+==== Create the counter
+
+Create `src/main/tlaplus/Counter.tla`:
+
+[source,text]
+----
+include::{verifiers-dir}/Counter.tla[]
+----
+
+The counter starts at zero and alternates between zero and one.
+`Bounded` describes a property that holds in both states; `AlwaysZero` describes a property that the next step will violate.
+
+Create `src/main/tlaplus/Counter.cfg` to select the first property:
+
+[source,text]
+----
+include::{verifiers-dir}/Passing.cfg[]
+----
+
+==== Check the model
+
+[source,shell]
+----
+./gradlew tlc
+----
+
+The build should succeed.
+Open `build/reports/tlaplus/Counter.cfg/verification.log` and find `No error has been found`.
+TLC has checked the reachable states against `Bounded`.
+
+==== Find a failing invariant
+
+Replace `Counter.cfg` with:
+
+[source,text]
+----
+include::{verifiers-dir}/Failing.cfg[]
+----
+
+Run `./gradlew tlc` again.
+This time the task should fail and print the log path.
+Open the log and find `Invariant AlwaysZero is violated`.
+The trace shows the initial state with `n = 0` followed by the violating state with `n = 1`.
+
+Restore `INVARIANT Bounded` in `Counter.cfg` and run `./gradlew check`.
+The build should succeed again because the plugin includes `tlc` in Gradle's verification lifecycle.
+
+You have now checked a model and used a failing invariant to inspect its behavior.
+Next, <<read-states-tutorial,test Java code using these model states below>>.
+For an intentionally failing scenario that should pass the build, see <<export-tlc-states>>.
+
+include::read-states-tutorial.adoc[leveloffset=+1]

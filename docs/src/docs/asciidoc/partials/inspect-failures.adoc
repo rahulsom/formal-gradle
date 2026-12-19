@@ -1,0 +1,13 @@
+[[inspect-failures]]
+
+=== Investigate a verification failure
+
+Open the `verification.log` path printed by the failing task.
+Use <<_reports>> to locate additional Alloy witnesses or Allium command reports.
+
+Run the failing language task directly while investigating: `./gradlew tlc`, `./gradlew alloyCheck`, or `./gradlew alliumCheck`.
+Use `./gradlew check --continue` to collect failures from the other language tasks in the same build.
+
+For TLC, check whether the configuration is ordinary or ends in `.counterexample.cfg`.
+An ordinary configuration must succeed; an expected-counterexample configuration must violate its one named invariant.
+For Alloy expectations and Allium JSON acceptance rules, consult <<_alloy_command_expectations_and_exports>> and <<_allium_diagnostics>>.
