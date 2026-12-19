@@ -32,7 +32,7 @@ The binding schema added below also enables exports automatically for this Java 
 Keep `src/main/alloy/Items.als` from the preceding steps.
 Create `src/main/alloy/Decision.als`:
 
-[source,text]
+[source,alloy]
 ----
 include::{verifiers-dir}/Semantics.als[]
 ----
@@ -43,7 +43,7 @@ The satisfiable command must be named `Export` so the runner can use a sibling e
 
 Create `src/main/alloy/Decision.export`:
 
-[source,text]
+[source,formalexport]
 ----
 include::{verifiers-dir}/TutorialAlloyDecision.export[]
 ----
@@ -54,7 +54,7 @@ The mappings turn atom names into Boolean text and lowercase mode names for the 
 
 Create `src/main/alloy/Decision.bindings`:
 
-[source,text]
+[source,formalbindings]
 ----
 include::{verifiers-dir}/TutorialDecision.bindings[]
 ----

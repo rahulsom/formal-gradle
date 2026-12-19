@@ -11,7 +11,7 @@ The result is `<Module>.states.tsv` under `build/formal/alloy`, preserving sourc
 Logs and satisfiable XML witnesses remain in the per-specification report directory.
 Each nonblank plan line contains an operation, a column name, and an expression or mapping.
 
-[source,text]
+[source,formalexport]
 ----
 include::{verifiers-dir}/AlloyStock.export[tag=alloy-export-plan]
 ----

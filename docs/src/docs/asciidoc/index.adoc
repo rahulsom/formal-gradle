@@ -3,7 +3,9 @@
 :notitle:
 :nofooter:
 :revnumber!:
-:source-highlighter: rouge
+:source-highlighter: highlightjs
+:highlightjsdir: {docdir}/../../../build/highlightjs
+:highlightjs-languages: tlaplus,allium,alloy,formal,gradle
 :toc: left
 :toclevels: 2
 :toc-title:

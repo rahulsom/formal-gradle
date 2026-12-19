@@ -1,0 +1,11 @@
+:integration-tests-dir: {asciidoctorconfigdir}/../../../../plugin/src/integrationTest
+:examples-dir: {integration-tests-dir}/resources/examples
+:verifiers-dir: {integration-tests-dir}/resources/verifiers
+:support-tests-dir: {asciidoctorconfigdir}/../../../../formal-verification-support/src/test
+:source-highlighter: highlightjs
+:highlightjsdir: {asciidoctorconfigdir}/../../../build/highlightjs
+:highlightjs-languages: tlaplus,allium,alloy,formal,gradle
+:icons: font
+:docinfo: shared
+:docinfodir: {asciidoctorconfigdir}
+:masthead-image: {asciidoctorconfigdir}/../../../../images/formal-elephant.svg

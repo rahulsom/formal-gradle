@@ -30,7 +30,7 @@ The binding schema added below also enables exports automatically for this Java 
 Create `src/main/tlaplus/Counter.bindings` to give the exported variable an explicit Java type.
 The package is already determined by `group`, so the schema only needs the field declaration:
 
-[source,text]
+[source,formalbindings]
 ----
 include::{verifiers-dir}/Counter.bindings[]
 ----

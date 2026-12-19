@@ -32,7 +32,7 @@ The binding schema added below also enables exports automatically for this Java 
 Keep `src/main/allium/Decision.allium` from the preceding steps.
 Create `src/main/allium/Decision.export`:
 
-[source,text]
+[source,formalexport]
 ----
 include::{verifiers-dir}/TutorialAlliumDecision.export[]
 ----
@@ -43,7 +43,7 @@ The sibling plan enables finite evaluation and invariant checking in addition to
 
 Create `src/main/allium/Decision.bindings`:
 
-[source,text]
+[source,formalbindings]
 ----
 include::{verifiers-dir}/TutorialDecision.bindings[]
 ----

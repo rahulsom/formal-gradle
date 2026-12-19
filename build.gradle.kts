@@ -98,7 +98,7 @@ spotless {
     }
 
     format("javascript") {
-        target(sourceFiles("scripts/*.mjs"))
+        target(sourceFiles("scripts/*.mjs", "docs/src/docs/resources/highlightjs/languages/*.js"))
         prettier().config(mapOf("tabWidth" to 4, "printWidth" to 120))
         trimTrailingWhitespace()
         endWithNewline()

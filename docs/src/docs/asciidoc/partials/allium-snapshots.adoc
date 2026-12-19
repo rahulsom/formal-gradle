@@ -9,7 +9,7 @@ When exports are disabled, tables remain in the per-specification report directo
 State export requires an export plan for each selected specification; it fails if a plan is missing.
 Custom `commandLine` launchers continue to own their verification and exports.
 
-[source,text]
+[source,formalexport]
 ----
 include::{verifiers-dir}/AlliumStock.export[tag=allium-export-plan]
 ----
@@ -25,7 +25,7 @@ Transforms on list-valued columns fail explicitly.
 
 An optional sibling `<Module>.mutations` file names a true-valued guard and its expected invariant:
 
-[source,text]
+[source,formalmutations]
 ----
 include::{verifiers-dir}/Stock.mutations[tag=allium-mutations]
 ----

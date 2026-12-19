@@ -24,7 +24,7 @@ The repository helper lets Gradle resolve Alloy from Maven Central.
 
 Create `src/main/alloy/Items.als`:
 
-[source,text]
+[source,alloy]
 ----
 include::{verifiers-dir}/TutorialItems.als[]
 ----

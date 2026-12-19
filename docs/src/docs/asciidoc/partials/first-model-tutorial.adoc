@@ -23,7 +23,7 @@ The repository helper lets Gradle resolve the TLC distribution.
 
 Create `src/main/tlaplus/Counter.tla`:
 
-[source,text]
+[source,tla+]
 ----
 include::{verifiers-dir}/Counter.tla[]
 ----
@@ -33,7 +33,7 @@ The counter starts at zero and alternates between zero and one.
 
 Create `src/main/tlaplus/Counter.cfg` to select the first property:
 
-[source,text]
+[source,tlcconfig]
 ----
 include::{verifiers-dir}/Passing.cfg[]
 ----
@@ -53,7 +53,7 @@ TLC has checked the reachable states against `Bounded`.
 
 Replace `Counter.cfg` with:
 
-[source,text]
+[source,tlcconfig]
 ----
 include::{verifiers-dir}/Failing.cfg[]
 ----
