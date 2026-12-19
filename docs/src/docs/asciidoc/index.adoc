@@ -17,7 +17,6 @@
 :masthead-image: ../../../../images/formal-elephant.svg
 
 Formal Gradle provides Gradle plugins for Allium, TLA+, and Alloy, plus a Java library for reading exported model states.
-This guide follows the link:https://diataxis.fr/[Diátaxis framework].
 
 * For a first project, choose an <<first-allium-tutorial,Allium>>, <<first-model-tutorial,TLA+>>, or <<first-alloy-tutorial,Alloy>> tutorial.
 * To solve a specific problem, browse <<how-to-guides>>.
