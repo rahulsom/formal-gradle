@@ -1,10 +1,5 @@
 === Allium diagnostics
 
-[source,kotlin]
-----
-include::{examples-dir}/allium-diagnostics.gradle.kts[tag=allium-diagnostics]
-----
-
 The default command list remains `check`.
 Each selected command must exit successfully and produce a JSON object without error diagnostics or process-analysis findings.
 Warnings retain the CLI's exit-status behavior.

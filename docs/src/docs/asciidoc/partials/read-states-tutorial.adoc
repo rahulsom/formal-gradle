@@ -1,0 +1,79 @@
+[[read-states-tutorial]]
+
+=== Test Java code with exported TLA+ states
+
+With the passing `Counter.cfg` restored, extend this project with Java tests.
+You will export its two states, generate a Java record, and check a Java counter against the modeled modulo-two rule.
+
+==== Add Java tests
+
+Add `java` to the existing `plugins` block in `build.gradle.kts`:
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-java-plugin.gradle.kts[tag=tutorial-java-plugin]
+----
+
+Keep `tlaplus { repository() }` and append:
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-test-dependencies.gradle.kts[tag=tutorial-test-dependencies]
+----
+
+The verifier plugin adds the support library to the Java test dependencies at its own version.
+Maven Central supplies that library, JUnit, and AssertJ.
+The generated bindings use the project group, `sample`, as their Java package.
+A valid Java package in `group` supplies this default; an unset or invalid group falls back to `formal.generated.tlaplus`.
+The binding schema added below also enables exports automatically for this Java project.
+
+Create `src/main/tlaplus/Counter.bindings` to give the exported variable an explicit Java type.
+The package is already determined by `group`, so the schema only needs the field declaration:
+
+[source,text]
+----
+include::{verifiers-dir}/Counter.bindings[]
+----
+
+==== Add a small Java implementation
+
+Create `src/main/java/sample/BinaryCounter.java`:
+
+[source,java]
+----
+include::{verifiers-dir}/BinaryCounter.java[]
+----
+
+This implementation branches on the current state; the specification expresses the same operation with modulo arithmetic.
+
+Create `src/test/java/sample/CounterConformanceTest.java`:
+
+[source,java]
+----
+include::{verifiers-dir}/CounterConformanceTest.java[]
+----
+
+The test checks that both model states were exported, then compares the Java implementation's result with the modeled rule for each state.
+The generated `CounterState` record supplies a typed `n()` accessor.
+
+==== Run the test
+
+[source,shell]
+----
+./gradlew test
+----
+
+The build should succeed.
+Binding generation runs before Java test compilation, and TLC produces `build/formal/tlaplus/Counter.states.dump` before the test executes.
+The generated record locates that export through the property supplied to the test JVM.
+You do not need to copy the dump or configure another test dependency.
+
+==== Detect an implementation mistake
+
+Change the nonzero branch of `BinaryCounter.advance` to return `1` instead of `0`, then run `./gradlew test` again.
+The test should fail for the exported state where `n = 1`: the model requires the next value to be zero.
+Restore the return value to `0` and rerun the test to get a passing build.
+
+This checks agreement for the two exported states.
+Your own models need application-specific input conversion and assertions; see <<verification-and-conformance>> and <<verification-scope>> for the scope of that evidence.
+For complete TSV examples, follow <<read-allium-states-tutorial>> or <<read-alloy-states-tutorial>>.

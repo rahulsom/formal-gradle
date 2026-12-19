@@ -4,13 +4,25 @@
 
 Apply the verifier plugins you need and explicitly configure their tool repositories.
 Each verifier is wired into Gradle's `check` task and skips execution when no matching specifications exist.
+Allium also exposes opt-in alliumAnalyse, alliumPlan, and alliumParse tasks with independent reports.
 Formal checks are bounded by the model domains.
+Binding schemas default to a valid Java package from the project group, otherwise formal.generated.<language>.
+Java binding consumers enable state exports automatically for eligible built-in models; Allium requires export plans for all selected specifications.
 The user guide is authored in AsciiDoc; its plain-text source and executable Kotlin DSL examples are linked below.
 
 ## Documentation
 
-- [User guide](https://rahulsom.github.io/formal-gradle/): Setup, tool repositories and versions, source configuration, reports, generated Java bindings, scenario expectations, and state exports.
-- [Plain-text guide source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/index.adoc): Complete AsciiDoc guide; include directives refer to the Kotlin DSL examples below.
+- [Tutorials](https://rahulsom.github.io/formal-gradle/#tutorials): Check an Allium specification and its diagnostics, verify a TLA+ counter, check Alloy command expectations, and test Java code using exported states and generated bindings.
+- [How-to guides](https://rahulsom.github.io/formal-gradle/#how-to-guides): Configure plugins, repositories, versions, sources, local launchers, mirrors, bindings, analysis, and state exports.
+- [Reference](https://rahulsom.github.io/formal-gradle/#reference): Configuration defaults, tasks, reports, launcher contracts, Java APIs, binding schemas, expectations, and export plan formats.
+- [Explanation](https://rahulsom.github.io/formal-gradle/#explanation): Verification versus application conformance, bounded guarantees, and export publication and cleanup.
+- [Plain-text guide index](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/index.adoc): AsciiDoc navigation and includes; fetch the referenced partial files under docs/src/docs/asciidoc/partials for the prose and follow their example includes.
+- [Allium tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-allium-tutorial.adoc): Check a decision specification and diagnose an unused entity.
+- [TLA+ tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-model-tutorial.adoc): Complete walkthrough of a passing model and a failing invariant.
+- [Alloy tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-alloy-tutorial.adoc): Check instance and assertion expectations and inspect a counterexample.
+- [TLA+ Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-states-tutorial.adoc): Export the counter states and detect a Java implementation mistake.
+- [Allium Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-allium-states-tutorial.adoc): Enumerate finite decisions, export a TSV, generate bindings, and detect a Java policy mistake.
+- [Alloy Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-alloy-states-tutorial.adoc): Export decision combinations from a solved instance, generate bindings, and detect a Java policy mistake.
 - [Development and publishing](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/README.adoc): Building from source, local composite builds, self-verification, and releases.
 
 ## Kotlin DSL examples

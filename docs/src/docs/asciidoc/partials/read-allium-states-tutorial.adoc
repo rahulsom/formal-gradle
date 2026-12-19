@@ -1,0 +1,95 @@
+[[read-allium-states-tutorial]]
+
+=== Test Java code with exported Allium states
+
+With `Unused.allium` deleted, extend this project with Java tests.
+You will enumerate the decision specification's inputs, export their outcomes, and test a Java implementation against them.
+
+==== Add Java tests
+
+Add `java` to the existing `plugins` block in `build.gradle.kts`:
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-java-plugin.gradle.kts[tag=tutorial-java-plugin]
+----
+
+Keep the existing `allium` configuration and append:
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-test-dependencies.gradle.kts[tag=tutorial-test-dependencies]
+----
+
+The verifier plugin supplies the support library to Java test dependencies at its own version.
+Maven Central supplies that library, JUnit, and AssertJ.
+The generated bindings use the project group, `sample`, as their Java package.
+A valid Java package in `group` supplies this default; an unset or invalid group falls back to `formal.generated.allium`.
+The binding schema added below also enables exports automatically for this Java project.
+
+==== Add a finite export plan
+
+Keep `src/main/allium/Decision.allium` from the preceding steps.
+Create `src/main/allium/Decision.export`:
+
+[source,text]
+----
+include::{verifiers-dir}/TutorialAlliumDecision.export[]
+----
+
+The plan enumerates both Boolean values for `x` and `y` and all three `mode` variants: 12 combinations in total.
+It supplies an initial value for `result`, then exports the result after the `Decide` rule runs as the `allowed` column.
+The sibling plan enables finite evaluation and invariant checking in addition to the CLI diagnostics from the preceding steps.
+
+Create `src/main/allium/Decision.bindings`:
+
+[source,text]
+----
+include::{verifiers-dir}/TutorialDecision.bindings[]
+----
+
+The schema selects four exported columns and their Java types.
+The generated `DecisionState` record exposes `x()`, `y()`, `mode()`, and `allowed()`.
+
+==== Add the Java implementation and test
+
+Create `src/main/java/sample/DecisionPolicy.java`:
+
+[source,java]
+----
+include::{verifiers-dir}/DecisionPolicy.java[]
+----
+
+Create `src/test/java/sample/DecisionConformanceTest.java`:
+
+[source,java]
+----
+include::{verifiers-dir}/DecisionConformanceTest.java[]
+----
+
+The test requires 12 rows and compares the application decision with the modeled outcome for each row.
+It does not depend on their order in the export.
+
+==== Run the test
+
+[source,shell]
+----
+./gradlew test
+----
+
+The build should succeed.
+`generateAlliumBindings` creates `sample.DecisionState` before test compilation.
+`alliumCheck` evaluates the finite cases and writes `build/formal/allium/Decision.states.tsv` before the Java test executes.
+Open the TSV to find the `x`, `y`, `mode`, and `allowed` columns and 12 data rows.
+The generated reader locates the file through `formal.allium.exportDirectory`, which the plugin supplies to the test JVM.
+
+==== Detect an implementation mistake
+
+In `DecisionPolicy`, change the red branch from `x && y` to `x || y` and run `./gradlew test` again.
+The test should fail when the inputs differ: the model requires both inputs, while the modified implementation accepts either one.
+The assertion message includes the exported record that exposed the mismatch.
+Restore `x && y` and rerun `./gradlew test` to get a passing build.
+
+This exercises all input combinations declared by this finite plan.
+It does not exercise event sequences, concurrency, or arbitrary Allium behavior.
+See <<verification-scope>> for the bounds and <<_finite_allium_snapshots_and_exports>> for the supported subset and plan syntax.

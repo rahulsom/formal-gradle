@@ -1,0 +1,17 @@
+[[support-library]]
+
+=== Use the support library in a separate test project
+
+Use this when the project that owns your tests does not apply a verifier plugin.
+
+If models live in another project, add the library directly to the project that owns the tests.
+An explicit dependency version also overrides the verifier plugin's preference, including when selecting an older release.
+Replace the example version with the release you want to use:
+
+[source,kotlin]
+----
+include::{examples-dir}/support-library.gradle.kts[tag=support-library]
+----
+
+For states generated in another project, configure the test JVM export-directory property and a task dependency on that project’s verifier.
+See <<_scenario_expectations_and_conformance_exports>> for the property names.

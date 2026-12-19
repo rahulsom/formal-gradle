@@ -1,9 +1,10 @@
-== Reports
+=== Reports
 
 Each task writes under `build/reports/allium`, `build/reports/tlaplus`, or `build/reports/alloy`.
+The additional Allium tasks use `build/reports/alliumAnalyse`, `build/reports/alliumPlan`, and `build/reports/alliumParse` so their results survive runs of the other tasks.
 For example, `src/main/alloy/orders/Orders.als` has a log at `build/reports/alloy/orders/Orders.als/verification.log`.
 Any Alloy solutions and execution receipt sit in the adjacent `results` directory.
-Each run refreshes its language's reports.
+Each run refreshes its task's reports.
 
 An unexpected nonzero verifier exit fails the task and prints the path to the corresponding log.
 Built-in TLC accepts exit code 12 when a `.counterexample.cfg` scenario violates its declared invariant, so that expected counterexample passes verification.

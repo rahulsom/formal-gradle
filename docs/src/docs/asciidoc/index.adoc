@@ -5,6 +5,7 @@
 :revnumber!:
 :source-highlighter: rouge
 :toc: left
+:toclevels: 2
 :toc-title:
 :icons: font
 :integration-tests-dir: {docdir}/../../../../plugin/src/integrationTest
@@ -13,21 +14,77 @@
 :support-tests-dir: {docdir}/../../../../formal-verification-support/src/test
 :masthead-image: ../../../../images/formal-elephant.svg
 
+Formal Gradle provides Gradle plugins for Allium, TLA+, and Alloy, plus a Java library for reading exported model states.
+This guide follows the link:https://diataxis.fr/[Diátaxis framework].
+
+* For a first project, choose an <<first-allium-tutorial,Allium>>, <<first-model-tutorial,TLA+>>, or <<first-alloy-tutorial,Alloy>> tutorial.
+* To solve a specific problem, browse <<how-to-guides>>.
+* To look up an option or file format, use <<reference>>.
+* To understand the guarantees, read <<explanation>>.
+
+[[tutorials]]
+
+== Tutorials
+
+Learn by completing a small project, with expected results at each step.
+
+Each language tutorial starts from its own small Gradle project and continues from specification checks to Java conformance tests.
+
+include::partials/first-allium-tutorial.adoc[]
+
+include::partials/first-model-tutorial.adoc[]
+
+include::partials/first-alloy-tutorial.adoc[]
+
+[[how-to-guides]]
+
+== How-to guides
+
+Follow a focused recipe when you already know what you want to accomplish.
+
 include::partials/setup.adoc[]
 
-include::partials/sources-and-tasks.adoc[]
+include::partials/configure-repositories.adoc[]
+
+include::partials/tool-versions.adoc[]
 
 include::partials/configure-sources.adoc[]
 
-include::partials/reports.adoc[]
-
-include::partials/configuration-reference.adoc[]
+include::partials/use-allium-mirror.adoc[]
 
 include::partials/local-launchers.adoc[]
 
-include::partials/jvm-conformance.adoc[]
+include::partials/inspect-failures.adoc[]
 
 include::partials/generated-bindings.adoc[]
+
+include::partials/support-library.adoc[]
+
+include::partials/export-tlc-states.adoc[]
+
+include::partials/export-alloy-states.adoc[]
+
+include::partials/analyse-allium.adoc[]
+
+include::partials/export-allium-states.adoc[]
+
+[[reference]]
+
+== Reference
+
+Look up defaults, contracts, supported syntax, and APIs.
+
+include::partials/sources-and-tasks.adoc[]
+
+include::partials/configuration-reference.adoc[]
+
+include::partials/reports.adoc[]
+
+include::partials/launcher-contract.adoc[]
+
+include::partials/jvm-conformance.adoc[]
+
+include::partials/binding-reference.adoc[]
 
 include::partials/scenario-expectations.adoc[]
 
@@ -38,3 +95,15 @@ include::partials/alloy-exports.adoc[]
 include::partials/allium-diagnostics.adoc[]
 
 include::partials/allium-snapshots.adoc[]
+
+[[explanation]]
+
+== Explanation
+
+Understand the boundaries between model verification, exported evidence, and application tests.
+
+include::partials/verification-and-conformance.adoc[]
+
+include::partials/verification-scope.adoc[]
+
+include::partials/export-lifecycle.adoc[]

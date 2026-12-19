@@ -1,0 +1,23 @@
+[[analyse-allium]]
+
+=== Run additional Allium analysis
+
+Run the task for the CLI command you need:
+
+[source,shell]
+----
+./gradlew alliumAnalyse
+./gradlew alliumPlan
+./gradlew alliumParse
+----
+
+These tasks are opt-in; Gradle's `check` lifecycle runs `alliumCheck`.
+Each task runs its named command and writes separate reports under `build/reports/<task>`.
+For example, parsing `src/main/allium/Stock.allium` writes `build/reports/alliumParse/Stock.allium/parse.json`.
+They do not evaluate sibling finite export plans unless state exports are explicitly enabled on that task.
+`alliumCheck` continues to parse and evaluate those plans automatically.
+
+Existing `allium.commands` configurations still select commands for `alliumCheck`.
+Prefer the dedicated tasks when running additional commands independently.
+Custom launchers own their command prefix; configure each task's `commandLine` with the appropriate CLI command when using one.
+See <<_allium_diagnostics>> for report acceptance rules and the standalone CLI API.

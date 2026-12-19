@@ -1,4 +1,6 @@
-== Setup
+[[_setup]]
+
+=== Apply verifier plugins
 
 Apply the plugins you need in `build.gradle.kts`.
 Replace `VERSION` with the release version from the link:https://plugins.gradle.org/[Gradle Plugin Portal].
@@ -8,41 +10,4 @@ Replace `VERSION` with the release version from the link:https://plugins.gradle.
 include::{examples-dir}/apply-plugins.gradle.kts[tag=apply-plugins]
 ----
 
-=== Tool repositories
-
-Gradle resolves all three verifier distributions from the consumer's repositories and caches them with its other dependencies.
-To add each verifier's upstream repository in `build.gradle.kts`, call its extension helper:
-
-[source,kotlin]
-----
-include::{examples-dir}/tool-repositories.gradle.kts[tag=tool-repositories]
-----
-
-Pass a mirror base URL to `repository("https://artifacts.example.com/tlaplus/releases/download")` instead to use a proxy.
-The helpers register exclusive repositories for the tool coordinates, with artifact-only Ivy layouts for GitHub Releases and a Maven repository for Alloy.
-Allium's helper also selects the same base URL for checksum lookup.
-Repository registration is explicit; applying a plugin alone does not add repositories.
-The helpers accept HTTPS and local `file:` mirrors and reject HTTP URLs.
-
-For settings-owned repositories, including `RepositoriesMode.FAIL_ON_PROJECT_REPOS`, keep using `settings.gradle.kts` instead of calling the helpers:
-
-[source,kotlin]
-----
-include::{examples-dir}/tool-repositories.settings.gradle.kts[tag=tool-repositories.settings]
-----
-
-Keep the repositories for the verifier plugins you apply.
-For an internal Maven mirror serving the JARs, publish `tla2tools.jar` as `org.lamport:tla2tools:1.7.4` and mirror `org.alloytools:org.alloytools.alloy.dist:6.2.0`.
-For Allium, mirror the release archives with their original filenames and configure the Ivy base URL as shown below.
-A local Maven or Ivy repository serving those artifacts works with the same dependency declarations.
-
-=== Tool versions
-
-After applying the plugins in the `plugins` block, use `tlaplusTool`, `alloyTool`, or `alliumTool` in `dependencies` to replace that tool's default.
-Each configuration expects one distribution.
-`allium.distribution(version)` selects the archive classifier and extension for the platform running Gradle.
-
-[source,kotlin]
-----
-include::{examples-dir}/tool-versions.gradle.kts[tag=tool-versions]
-----
+See <<configure-repositories>> before running a verifier.

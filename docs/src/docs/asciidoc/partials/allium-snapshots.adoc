@@ -2,8 +2,10 @@
 
 A sibling `<Module>.export` plan enables the restricted finite evaluator in `alliumCheck`.
 The plugin obtains a `parse` report automatically, enumerates every declared input combination, checks invariants, requires exactly one matching rule, and writes a TSV table.
-Set `allium.exportStates` to `true` to place tables under `build/formal/allium`, preserving source-relative directories, and supply them to Java tests automatically through `formal.allium.exportDirectory`.
-Without that option, tables remain in the per-specification report directory.
+Java binding consumers enable exports automatically when all selected specifications have plans.
+Set `allium.exportStates` explicitly to `true` to export without bindings.
+Enabled exports place tables under `build/formal/allium`, preserving source-relative directories, and supply them to Java tests automatically through `formal.allium.exportDirectory`.
+When exports are disabled, tables remain in the per-specification report directory.
 State export requires an export plan for each selected specification; it fails if a plan is missing.
 Custom `commandLine` launchers continue to own their verification and exports.
 

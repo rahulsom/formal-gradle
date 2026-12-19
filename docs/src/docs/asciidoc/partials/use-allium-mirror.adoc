@@ -1,0 +1,24 @@
+[[use-allium-mirror]]
+
+=== Use an Allium mirror or work offline
+
+Use this when upstream downloads are unavailable or your build must use an internal archive mirror.
+Configure the artifact repository and checksum source together.
+
+The `allium.repository(url)` helper configures both the archive repository and checksum lookup.
+With a settings-owned Ivy repository, set `formal.allium.downloadBaseUrl=https://artifacts.example.com/allium` in `gradle.properties` to use the mirror for both the archive and its checksum.
+If you configure the Ivy URL separately, set `allium.downloadBaseUrl` to its matching checksum base in `build.gradle.kts`.
+This example uses the project-local `allium-mirror` directory when the property is unset.
+
+[source,kotlin]
+----
+include::{examples-dir}/allium-mirror.gradle.kts[tag=allium-mirror]
+----
+
+The Ivy repository and checksum lookup append `v<version>/<release archive filename>` to the base URL.
+Supply the archive's SHA-256 checksum in the mirror's `X-Checksum-Sha256` response header or alongside the archive as `<release archive filename>.sha256`.
+The sidecar can contain just the hexadecimal digest or a `sha256sum` output line.
+A `file:` mirror with a sidecar can supply a fresh archive with `--offline`.
+
+Run `./gradlew alliumCheck --offline` once the archive is cached or available in a local file mirror.
+See <<_sources_and_tasks>> for launcher cache verification and supported platforms.

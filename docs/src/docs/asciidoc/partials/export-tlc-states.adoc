@@ -1,0 +1,21 @@
+[[export-tlc-states]]
+
+=== Export TLC states and expected counterexamples
+
+Start with a passing primary `<Module>.cfg` and its sibling `<Module>.tla`.
+To check an expected failure, create `<Module>/<Scenario>.counterexample.cfg` with `INIT`, `NEXT`, and exactly one `INVARIANT Name` declaration.
+Choose an invariant that the scenario is expected to violate.
+
+Add these options to `build.gradle.kts`:
+
+[source,kotlin]
+----
+include::{examples-dir}/tlc-scenarios.gradle.kts[tag=tlc-scenarios]
+----
+
+Run `./gradlew tlc`.
+An expected invariant violation passes the scenario; no violation, a different violation, or a parse failure fails it.
+Inspect primary state dumps and ordered counterexample witnesses under `build/formal/tlaplus`.
+
+Use <<_generated_java_state_bindings>> to read the exports from Java.
+See <<_tlc_scenarios>> for path resolution, checksum defaults, trace restrictions, and witness APIs.

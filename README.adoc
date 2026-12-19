@@ -6,6 +6,20 @@ Formal Gradle is a collection of Gradle plugins for working with Allium, TLA+, a
 
 https://rahulsom.github.io/formal-gradle/[User guide] · link:docs/src/docs/asciidoc/index.adoc[Guide source]
 
+The user guide follows https://diataxis.fr/[Diátaxis]:
+
+* https://rahulsom.github.io/formal-gradle/#tutorials[Tutorials] take Allium, TLA+, and Alloy from specification checks through Java conformance tests.
+* https://rahulsom.github.io/formal-gradle/#how-to-guides[How-to guides] cover configuration, local tools, and exports.
+* https://rahulsom.github.io/formal-gradle/#reference[Reference] documents options, tasks, file formats, and APIs.
+* https://rahulsom.github.io/formal-gradle/#explanation[Explanation] describes verification guarantees and the connection to application tests.
+
+Java binding schemas use the project group as their package when it is a valid Java package, or `formal.generated.<language>` otherwise.
+Java projects automatically export states for binding consumers when their selected models support exports.
+Explicit package and export settings remain available.
+
+Allium exposes `alliumCheck`, `alliumAnalyse`, `alliumPlan`, and `alliumParse` tasks.
+Only `alliumCheck` participates in Gradle's `check` lifecycle; the other commands run independently and preserve each other's reports.
+
 == Development Setup
 
 Use JDK 17 or newer and the Gradle wrapper.
@@ -27,6 +41,10 @@ Run `./gradlew :plugin:integrationTest` to resolve real verifiers from GitHub an
 builds and run them against passing and failing specifications. `./gradlew :plugin:check` runs both suites.
 Run `./gradlew :docs:build` to render the guide from `docs/src/docs/asciidoc` to `docs/build/docs/asciidoc`.
 The guide includes the Kotlin DSL examples that TestKit executes in `plugin/src/integrationTest/resources/examples`.
+When editing the guide, place learning exercises in tutorials, task recipes in how-to guides, lookup details in reference, and conceptual discussion in explanation.
+Link between these sections rather than repeating their contracts.
+The tutorials include specification and configuration fixtures exercised by the integration suite, including passing, failing, and recovery steps.
+Each conformance tutorial also executes its Java fixtures and detects a deliberate implementation mistake.
 
 === Self-verification
 

@@ -20,8 +20,9 @@ public abstract class AlliumExtension extends VerificationExtension {
     public abstract Property<String> getDownloadBaseUrl();
 
     /**
-     * CLI commands to execute and validate for each model; defaults to {@code check}.
-     * A sibling finite export plan also requires {@code parse}, which the task adds automatically.
+     * CLI commands for {@code alliumCheck}; defaults to {@code check}.
+     * Prefer {@code alliumAnalyse}, {@code alliumPlan}, and {@code alliumParse} for independent commands.
+     * Checking a sibling finite export plan also requires {@code parse}, which the task adds automatically.
      *
      * @return CLI commands to execute and validate for each model; defaults to {@code check}
      */

@@ -1,18 +1,11 @@
-== JVM Conformance Test Support
+=== JVM Conformance Test Support
 
 The framework-independent `io.github.rahulsom:formal-verification-support:0.1.0` library requires Java 17 or newer.
 It has no dependency on the Gradle API, JUnit, or a verifier distribution.
 Successful pushes to `main` publish `0.1.0-SNAPSHOT` to `https://central.sonatype.com/repository/maven-snapshots/`.
 Stable tags and release candidate tags such as `v0.1.0-rc.1` publish releases to Maven Central and GitHub Packages through Waena.
 Applying a verifier plugin to a Java project automatically adds the library to `testImplementation`, using the plugin's own version as a preference.
-If models live in another project, add the library directly to the project that owns the tests.
-An explicit dependency version also overrides the verifier plugin's preference, including when selecting an older release.
-Replace the example version with the release you want to use:
-
-[source,kotlin]
-----
-include::{examples-dir}/support-library.gradle.kts[tag=support-library]
-----
+See <<support-library>> to add it to a separate test project.
 
 `io.github.rahulsom.formal.support.TlcStates` reads TLC 1.7.4 plain-text `-dump` files with numbered states and variable assignments.
 It decodes quoted scalar strings and leaves other values in TLC notation.

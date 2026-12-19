@@ -1,0 +1,5 @@
+input x x
+input y y
+input mode mode
+initial result false
+output allowed result

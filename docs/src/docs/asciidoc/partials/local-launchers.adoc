@@ -1,4 +1,6 @@
-== Local Launchers
+[[_local_launchers]]
+
+=== Use a locally installed verifier
 
 Set `commandLine` to an executable and argument prefix to use an installed verifier instead of a resolved distribution.
 The executable must be available on `PATH` or named with an absolute path.
@@ -27,19 +29,6 @@ For an Allium executable named `allium` or `allium.exe` under `tools/allium`, ch
 include::{examples-dir}/allium-analyse.gradle.kts[tag=allium-analyse]
 ----
 
-The plugin appends the following arguments to custom prefixes:
-
-* Allium receives the specification path as one argument.
-* Alloy receives `-o`, the specification's `results` report directory, and the specification path.
-* TLC receives `-noGenerateSpecTE` and `-noGenerateSpecTEBin`, followed by `-metadir`, the specification's `states` report directory, `-config`, the configuration filename, and the associated module filename.
-
-Custom launchers bypass tool dependency resolution, automatic provisioning, checksum pins, `jvmArguments`, and the built-in TLC `arguments` list.
-Put any required JVM or verifier options directly in the prefix.
-They also bypass built-in scenario expectations, Alloy expectations, Allium JSON validation, finite evaluation, mutations, and state export generation.
-Every custom process must exit zero to pass, including TLC counterexample scenarios.
-`exportCounterexamples` is rejected with a custom launcher.
-
-Custom launchers own their export directories, and verification leaves existing custom exports intact.
-Enabling `exportStates` still exposes the export directory to the Java `test` task, but the custom launcher must produce the files itself.
-For a separate export-producing task, declare the Java test dependency explicitly.
+Put any JVM or verifier options directly in the prefix.
 Reset `commandLine` to an empty list to restore built-in provisioning and verification.
+See <<launcher-contract>> for appended arguments and the features custom launchers bypass.

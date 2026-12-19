@@ -268,11 +268,15 @@ final class StateBindings {
     }
 
     private static void requireIdentifier(String value, Path schema) {
-        if (!SourceVersion.isIdentifier(value)
-                || SourceVersion.isKeyword(value)
-                || Set.of("var", "yield", "record", "sealed", "permits").contains(value)) {
+        if (!isIdentifier(value)) {
             throw invalid(schema, "Invalid Java identifier " + value);
         }
+    }
+
+    static boolean isIdentifier(String value) {
+        return SourceVersion.isIdentifier(value)
+                && !SourceVersion.isKeyword(value)
+                && !Set.of("var", "yield", "record", "sealed", "permits").contains(value);
     }
 
     private static IllegalArgumentException invalid(Path schema, String message) {

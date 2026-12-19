@@ -1,0 +1,4 @@
+x boolean
+y boolean
+mode string
+allowed boolean
