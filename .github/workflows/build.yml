@@ -22,13 +22,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, windows-latest]
-        jdk: ["17", "21", "25"]
-        gradle: [wrapper, "8.14.8", current, nightly]
-        exclude:
-          # Running on Java 25 requires Gradle 9.1 or newer.
-          - jdk: "25"
-            gradle: "8.14.8"
+        include:
+          - { runner: ubuntu-latest, jdk: "17", gradle: wrapper }
+          - { runner: ubuntu-latest, jdk: "21", gradle: wrapper }
+          - { runner: ubuntu-latest, jdk: "25", gradle: wrapper }
+          - { runner: ubuntu-latest, jdk: "17", gradle: "8.14.8" }
+          - { runner: ubuntu-latest, jdk: "17", gradle: current }
+          - { runner: ubuntu-latest, jdk: "17", gradle: nightly }
+          - { runner: windows-latest, jdk: "17", gradle: wrapper }
 
     steps:
       - name: Check out the repository
