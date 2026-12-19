@@ -25,7 +25,7 @@ The first run downloads and verifies the launcher for your platform.
 
 Create `src/main/allium/Decision.allium`:
 
-[source,text]
+[source,allium]
 ----
 include::{verifiers-dir}/Semantics.allium[]
 ----
@@ -52,7 +52,7 @@ Checking this file without an export plan does not enumerate its input combinati
 
 Create a second file, `src/main/allium/Unused.allium`:
 
-[source,text]
+[source,allium]
 ----
 include::{verifiers-dir}/UnusedEntity.allium[]
 ----

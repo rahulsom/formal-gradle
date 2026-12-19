@@ -5,24 +5,36 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.github.rahulsom.formal.support.StateTable;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class AlloyVerifierTest {
+    @Language("alloy")
+    private static final String MODEL_WITH_COUNTEREXAMPLE =
+            "sig A {} assert Unsafe { no A } check Unsafe for 1 expect 0";
+
+    @Language("alloy")
+    private static final String MODEL_WITHOUT_EXPECTATION = "sig A {} run {} for 1";
+
+    @Language("alloy")
+    private static final String MODEL_WITHOUT_COMMAND = "sig A {}";
+
     @TempDir
     Path directory;
 
     @Test
     void exportsEveryBooleanAndEnumCombinationExactlyOnce() throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
-        Files.writeString(models.resolve("Product.als"), """
+        writeAlloyModel(models.resolve("Product.als"), """
                 abstract sig Flag {}
                 one sig On, Off extends Flag {}
                 abstract sig Mode {}
@@ -71,7 +83,7 @@ class AlloyVerifierTest {
             })
     void rejectsInvalidPlansWithoutPublishingPartialExports(String plan) throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
-        Files.writeString(models.resolve("Invalid.als"), "pred Export {}\nrun Export for 1 expect 1\n");
+        writeAlloyModel(models.resolve("Invalid.als"), "pred Export {}\nrun Export for 1 expect 1\n");
         Files.writeString(models.resolve("Invalid.export"), plan);
         var cases = Files.createDirectory(directory.resolve("cases"));
         var output = Files.writeString(cases.resolve("Invalid.states.tsv"), "old export\n");
@@ -84,15 +96,10 @@ class AlloyVerifierTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "sig A {} assert Unsafe { no A } check Unsafe for 1 expect 0",
-                "sig A {} run {} for 1",
-                "sig A {}"
-            })
-    void rejectsUnsafeUnspecifiedOrMissingCommands(String model) throws Exception {
+    @ValueSource(strings = {MODEL_WITH_COUNTEREXAMPLE, MODEL_WITHOUT_EXPECTATION, MODEL_WITHOUT_COMMAND})
+    void rejectsUnsafeUnspecifiedOrMissingCommands(@Language("alloy") String model) throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
-        Files.writeString(models.resolve("Example.als"), model);
+        writeAlloyModel(models.resolve("Example.als"), model);
         assertThatThrownBy(() -> AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases")))
                 .isInstanceOf(Exception.class);
     }
@@ -100,7 +107,7 @@ class AlloyVerifierTest {
     @Test
     void discoversCommandsAndExportsDecisionsFromAlloyExpressions() throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
-        Files.writeString(models.resolve("Example.als"), """
+        writeAlloyModel(models.resolve("Example.als"), """
                 abstract sig Flag {}
                 one sig On, Off extends Flag {}
                 pred decision[x: Flag] { x = On }
@@ -127,7 +134,7 @@ class AlloyVerifierTest {
     @Test
     void preservesReportsForRepeatedCommandLabelsWhenAnEarlierExpectationFails() throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
-        Files.writeString(models.resolve("Repeated.als"), """
+        writeAlloyModel(models.resolve("Repeated.als"), """
                 one sig Item {}
                 assert Empty { no Item }
                 check Empty for 1 expect 0
@@ -146,7 +153,7 @@ class AlloyVerifierTest {
     void resolvesImportedAndOverloadedExportFunctions() throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
         var helpers = Files.createDirectories(models.resolve("helpers"));
-        Files.writeString(helpers.resolve("flags.als"), """
+        writeAlloyModel(helpers.resolve("flags.als"), """
                 module helpers/flags
                 abstract sig Flag {}
                 one sig On, Off extends Flag {}
@@ -155,7 +162,7 @@ class AlloyVerifierTest {
                 pred decision[x: String] { some x }
                 fun author[x: Flag]: one String { x = On => "bot" else "human" }
                 """);
-        Files.writeString(models.resolve("Example.als"), """
+        writeAlloyModel(models.resolve("Example.als"), """
                 open helpers/flags as flags
                 pred Export { all x: Flag | one flags/author[x] }
                 run Export for 1 expect 1
@@ -183,7 +190,7 @@ class AlloyVerifierTest {
     @Test
     void exportsEscapedStringListsWithoutChangingTheirValues() throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
-        Files.writeString(models.resolve("Strings.als"), """
+        writeAlloyModel(models.resolve("Strings.als"), """
                 fun values: set String { "a\\\"b" + "c\\\\d" + "line\\nnext" }
                 pred Export { some values }
                 run Export for 1 expect 1
@@ -199,7 +206,7 @@ class AlloyVerifierTest {
     @ValueSource(strings = {"line\\nnext", "line\tnext"})
     void rejectsScalarFixturesThatWouldBreakTableRows(String literal) throws Exception {
         var models = Files.createDirectory(directory.resolve("models"));
-        Files.writeString(
+        writeAlloyModel(
                 models.resolve("Strings.als"),
                 "fun value: one String { \"" + literal
                         + "\" }\npred Export { some value }\nrun Export for 1 expect 1\n");
@@ -208,5 +215,9 @@ class AlloyVerifierTest {
                 () -> AlloyVerifier.verify(models, directory.resolve("reports"), directory.resolve("cases")));
         assertThat(error).isInstanceOf(IllegalArgumentException.class);
         assertThat(error.getMessage()).as(error.getMessage()).contains("tabs or line breaks");
+    }
+
+    private static Path writeAlloyModel(Path target, @Language("alloy") String source) throws IOException {
+        return Files.writeString(target, source);
     }
 }

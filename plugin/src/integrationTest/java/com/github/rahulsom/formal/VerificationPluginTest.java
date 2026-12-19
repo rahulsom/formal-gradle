@@ -243,8 +243,8 @@ class VerificationPluginTest {
                 """);
         var source = Files.createDirectories(project.resolve("src/main/tlaplus"));
         var helper = source.resolve("Bounds.tla");
-        Files.writeString(helper, "---- MODULE Bounds ----\nMaximum == 1\n====\n");
-        Files.writeString(source.resolve("Counter.tla"), """
+        writeTlaModel(helper, "---- MODULE Bounds ----\nMaximum == 1\n====\n");
+        writeTlaModel(source.resolve("Counter.tla"), """
                 ---- MODULE Counter ----
                 EXTENDS Naturals, Bounds
                 VARIABLE count
@@ -253,9 +253,9 @@ class VerificationPluginTest {
                 Safe == count <= Maximum
                 ====
                 """);
-        Files.writeString(source.resolve("Counter.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\n");
+        writeTlcConfig(source.resolve("Counter.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\n");
         assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
-        Files.writeString(helper, "---- MODULE Bounds ----\nMaximum == 0\n====\n");
+        writeTlaModel(helper, "---- MODULE Bounds ----\nMaximum == 0\n====\n");
         var changed = runner("tlc", "--configuration-cache").buildAndFail();
         assertOutputContains(changed, "Reusing configuration cache.");
         assertOutcome(changed, ":tlc", FAILED);
@@ -332,7 +332,7 @@ class VerificationPluginTest {
                 fixture(passing ? "Passing.cfg" : "Failing.cfg", "src/main/tlaplus/Counter.cfg");
             }
             case "alloy" -> {
-                Files.writeString(source.resolve("Stock.als"), """
+                writeAlloyModel(source.resolve("Stock.als"), """
                         one sig Item {}
                         pred Export { some Item }
                         assert Empty { no Item }
@@ -783,7 +783,7 @@ class VerificationPluginTest {
     void filtersTlcCasesWithAnExistingBinding() throws Exception {
         useUpstreamRepositories();
         var models = Files.createDirectories(project.resolve("src/main/tlaplus/inventory"));
-        Files.writeString(models.resolve("Stock.tla"), """
+        writeTlaModel(models.resolve("Stock.tla"), """
             ---- MODULE Stock ----
             EXTENDS Naturals
             VARIABLES count, record, done
@@ -798,11 +798,11 @@ class VerificationPluginTest {
             BindingTypeOK == count \\in Nat
             ====
             """);
-        Files.writeString(models.resolve("Stock.cfg"), "INIT Init\nNEXT Next\nINVARIANT TypeOK\n");
+        writeTlcConfig(models.resolve("Stock.cfg"), "INIT Init\nNEXT Next\nINVARIANT TypeOK\n");
         Files.writeString(models.resolve("Stock.bindings"), "package sample\ncount int\n");
 
         var scenarios = Files.createDirectories(models.resolve("Stock"));
-        Files.writeString(
+        writeTlcConfig(
                 scenarios.resolve("Incomplete.counterexample.cfg"), "INIT Init\nNEXT Next\nINVARIANT Incomplete\n");
 
         var buildFile = project.resolve("build.gradle.kts");
@@ -841,7 +841,7 @@ class VerificationPluginTest {
     void verifiesGroupedTlcScenariosExportsStatesAndRejectsMissingCounterexamples() throws IOException {
         useUpstreamRepositories();
         var models = Files.createDirectories(project.resolve("src/main/tlaplus/warehouse.tla"));
-        Files.writeString(models.resolve("Stock.tla"), """
+        writeTlaModel(models.resolve("Stock.tla"), """
             ---- MODULE Stock ----
             EXTENDS Naturals
             VARIABLE count
@@ -852,11 +852,11 @@ class VerificationPluginTest {
             InitiallyUnsafe == count > 0
             ====
             """);
-        Files.writeString(models.resolve("Stock.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\n");
+        writeTlcConfig(models.resolve("Stock.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\n");
         var scenarios = Files.createDirectories(models.resolve("Stock"));
         var counterexample = scenarios.resolve("Unlocked.counterexample.cfg");
-        Files.writeString(counterexample, "INIT Init\nNEXT Next\nINVARIANT Empty\n");
-        Files.writeString(
+        writeTlcConfig(counterexample, "INIT Init\nNEXT Next\nINVARIANT Empty\n");
+        writeTlcConfig(
                 scenarios.resolve("Initial.counterexample.cfg"), "INIT Init\nNEXT Next\nINVARIANT InitiallyUnsafe\n");
         appendExample("tlc-scenarios.gradle.kts", "build.gradle.kts");
         assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
@@ -893,12 +893,12 @@ class VerificationPluginTest {
                 runner("tlc", "--offline").buildAndFail(),
                 "TLC counterexample exports require full traces without -dfid");
         Files.writeString(buildFile, build);
-        Files.writeString(counterexample, "INIT Init\nNEXT Next\nALIAS Projected\nINVARIANT Empty\n");
+        writeTlcConfig(counterexample, "INIT Init\nNEXT Next\nALIAS Projected\nINVARIANT Empty\n");
         assertOutputContains(
                 runner("tlc", "--offline").buildAndFail(),
                 "TLC counterexample exports require a configuration without ALIAS");
         assertThat(traces).doesNotExist();
-        Files.writeString(counterexample, "INIT Init\nNEXT Next\nINVARIANT Safe\n");
+        writeTlcConfig(counterexample, "INIT Init\nNEXT Next\nINVARIANT Safe\n");
         assertOutcome(runner("tlc", "--offline", "--configuration-cache").buildAndFail(), ":tlc", FAILED);
         assertThat(traces).doesNotExist();
     }
@@ -908,7 +908,7 @@ class VerificationPluginTest {
         useUpstreamRepositories();
         var models = Files.createDirectories(project.resolve("src/main/alloy/warehouse"));
         var model = models.resolve("Stock.als");
-        Files.writeString(model, """
+        writeAlloyModel(model, """
             abstract sig Availability {}
             one sig InStock, SoldOut extends Availability {}
             pred available[x: Availability] { x = InStock }
@@ -924,7 +924,7 @@ class VerificationPluginTest {
         assertThat(table).as(table).contains("empty\tFALSE\t[\"empty.csv\"]");
         var cached = runner("alloyCheck", "--configuration-cache").build();
         assertOutputContains(cached, "Reusing configuration cache.");
-        Files.writeString(model, "sig Item {} run { some Item } for 1 expect 0");
+        writeAlloyModel(model, "sig Item {} run { some Item } for 1 expect 0");
         assertOutcome(runner("alloyCheck", "--offline").buildAndFail(), ":alloyCheck", FAILED);
     }
 
@@ -1190,7 +1190,7 @@ class VerificationPluginTest {
                 """);
             Files.writeString(schema, inputRow.formatted("BOT", "HUMAN"));
         } else {
-            Files.writeString(models.resolve("Stock." + extension), """
+            writeAlloyModel(models.resolve("Stock." + extension), """
                 abstract sig Availability {}
                 one sig InStock, SoldOut extends Availability {}
                 pred available[x: Availability] { x = InStock }
@@ -1275,7 +1275,7 @@ class VerificationPluginTest {
         var plan = models.resolve("Stock.export");
         switch (language) {
             case "tlaplus" -> {
-                Files.writeString(model, """
+                writeTlaModel(model, """
                     ---- MODULE Stock ----
                     EXTENDS Integers, Sequences
                     VARIABLES ready,
@@ -1287,10 +1287,10 @@ class VerificationPluginTest {
                               /\\ labels \\in Seq(STRING)
                     ====
                     """);
-                Files.writeString(models.resolve("Stock.cfg"), "INVARIANT TypeOK\n");
+                writeTlcConfig(models.resolve("Stock.cfg"), "INVARIANT TypeOK\n");
             }
             case "allium" -> {
-                Files.writeString(model, """
+                writeAlliumModel(model, """
                     -- allium: 3
                     entity Stock {
                         ready: Boolean
@@ -1300,7 +1300,7 @@ class VerificationPluginTest {
                 Files.writeString(plan, "input ready ready\noutput labels labels\n");
             }
             case "alloy" -> {
-                Files.writeString(model, """
+                writeAlloyModel(model, """
                     sig Stock {}
                     // fun ready: set Stock { Stock }
                     pred ready[x: Stock] { some x }
@@ -1736,5 +1736,21 @@ class VerificationPluginTest {
         var task = result.task(taskPath);
         assertThat(task).as(result::getOutput).isNotNull();
         assertThat(task.getOutcome()).as(result::getOutput).isEqualTo(expected);
+    }
+
+    private static Path writeTlaModel(Path target, @Language("TLA+") String source) throws IOException {
+        return Files.writeString(target, source);
+    }
+
+    private static Path writeTlcConfig(Path target, @Language("TLC config") String source) throws IOException {
+        return Files.writeString(target, source);
+    }
+
+    private static Path writeAlloyModel(Path target, @Language("alloy") String source) throws IOException {
+        return Files.writeString(target, source);
+    }
+
+    private static Path writeAlliumModel(Path target, @Language("allium") String source) throws IOException {
+        return Files.writeString(target, source);
     }
 }

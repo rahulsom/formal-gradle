@@ -25,7 +25,7 @@ Without a schema package or explicit `bindingPackage`, generation uses `project.
 Otherwise it uses `formal.generated.<language>`, where the language is `allium`, `tlaplus`, or `alloy`.
 A field-only schema therefore needs no package configuration.
 
-[source,text]
+[source,formalbindings]
 ----
 include::{verifiers-dir}/Stock.bindings[tag=binding-schema]
 ----

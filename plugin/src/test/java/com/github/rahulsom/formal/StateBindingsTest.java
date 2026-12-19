@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import io.github.rahulsom.formal.support.TlcStates;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.tools.ToolProvider;
+import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -82,7 +84,7 @@ class StateBindingsTest {
 
     @Test
     void infersTypesFromAnInfixTlcConjunction() throws Exception {
-        var model = Files.writeString(directory.resolve("Stock.tla"), """
+        var model = writeTlaModel(directory.resolve("Stock.tla"), """
             ---- MODULE Stock ----
             EXTENDS Naturals
             VARIABLES ready, count
@@ -95,7 +97,7 @@ class StateBindingsTest {
 
     @Test
     void ignoresLogicalOperatorsInsideTlcStringLiterals() throws Exception {
-        var model = Files.writeString(directory.resolve("Stock.tla"), """
+        var model = writeTlaModel(directory.resolve("Stock.tla"), """
             ---- MODULE Stock ----
             EXTENDS Naturals
             VARIABLES phase, count
@@ -109,7 +111,7 @@ class StateBindingsTest {
 
     @Test
     void leavesTypesUnresolvedForAnActualTlcDisjunction() throws Exception {
-        var model = Files.writeString(directory.resolve("Stock.tla"), """
+        var model = writeTlaModel(directory.resolve("Stock.tla"), """
             ---- MODULE Stock ----
             EXTENDS Naturals
             VARIABLES phase, count
@@ -124,7 +126,7 @@ class StateBindingsTest {
 
     @Test
     void leavesAlloyIntegerFixturesUnresolved() throws Exception {
-        var model = Files.writeString(directory.resolve("Stock.als"), """
+        var model = writeAlloyModel(directory.resolve("Stock.als"), """
             one sig Item {}
             fun count[item: Item]: Int { 1 }
             fun label[item: Item]: String { "one" }
@@ -148,5 +150,13 @@ class StateBindingsTest {
         var output = directory.resolve("generated");
         StateBindings.generate(StateBindings.Format.TLC, directory, output, List.of(schema), List.of(), null);
         return output.resolve("sample/StockState.java");
+    }
+
+    private static Path writeTlaModel(Path target, @Language("TLA+") String source) throws IOException {
+        return Files.writeString(target, source);
+    }
+
+    private static Path writeAlloyModel(Path target, @Language("alloy") String source) throws IOException {
+        return Files.writeString(target, source);
     }
 }
