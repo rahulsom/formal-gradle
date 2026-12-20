@@ -11,6 +11,7 @@ public final class VerificationProcess {
     public static void main(String[] args) throws Exception {
         var configuration = Path.of(args[Arrays.asList(args).indexOf("-config") + 1]);
         System.out.println("fixture executed");
+        System.out.println("TMPDIR=" + System.getProperty("java.io.tmpdir"));
         var outcome = Files.readString(configuration);
         if (outcome.equals("wait")) {
             System.out.println("PID=" + ProcessHandle.current().pid());
