@@ -64,6 +64,7 @@ jobs:
         shell: bash
         env:
           FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
+          FORMAL_TLAPS_GITHUB_TOKEN: ${{ github.token }}
         run: ${{ matrix.gradle == 'wrapper' && './gradlew' || 'gradle' }} build --no-daemon --stacktrace
 
       - name: Validate release deployment runtime without publishing

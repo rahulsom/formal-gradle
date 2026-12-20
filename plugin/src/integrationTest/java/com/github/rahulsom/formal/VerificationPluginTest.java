@@ -22,6 +22,7 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -835,6 +836,54 @@ class VerificationPluginTest {
         assertOutcome(result, ":tlc", SUCCESS);
         assertOutcome(result, ":generateTlcBindings", SUCCESS);
         assertOutcome(result, ":test", SUCCESS);
+    }
+
+    @Test
+    void runsTlapsDirectlyAndOptsIntoCheckWithConfigurationCache() throws IOException {
+        var models = Files.createDirectories(project.resolve("proof sources/nested"));
+        var proof = writeTlaModel(models.resolve("Proof.tla"), "---- MODULE Proof ----\nTHEOREM TRUE OBVIOUS\n====\n");
+        writeTlaModel(models.resolve("Helper.tla"), "---- MODULE Helper ----\n====\n");
+        writeTlaModel(models.getParent().resolve("Outside.tla"), "---- MODULE Outside ----\n====\n");
+        fixture("TlapsProcess.java", "tools/TlapsProcess.java");
+        Files.writeString(project.resolve("build.gradle.kts"), """
+
+            tlaplus {
+                sourceDirectory.set(layout.projectDirectory.dir("proof sources"))
+                tlapsEnabled.set(providers.gradleProperty("proofs").map { it.toBoolean() }.orElse(false))
+                tlapsIncludes.set(listOf("nested/**"))
+                tlapsExcludes.set(listOf("**/Helper.tla"))
+                val java = java.io.File(System.getProperty("java.home"), "bin/java").absolutePath
+                val fixture = layout.projectDirectory.file("tools/TlapsProcess.java").asFile.absolutePath
+                tlapsCommandLine.set(listOf(java, fixture, "--threads", "2"))
+            }
+            """, StandardOpenOption.APPEND);
+
+        var defaultCheck = runner("check", "--offline").build();
+        assertOutcome(defaultCheck, ":tlc", NO_SOURCE);
+        assertThat(defaultCheck.task(":tlaps")).isNull();
+        var environment = new HashMap<>(System.getenv());
+        environment.put(AlliumDistribution.GITHUB_TOKEN_ENV, "allium-fixture-token");
+        environment.put("FORMAL_TLAPS_GITHUB_TOKEN", "tlaps-fixture-token");
+        assertOutcome(runner("tlaps", "--offline").withEnvironment(environment).build(), ":tlaps", SUCCESS);
+        assertReportContains("tlaps/nested/Proof.tla", "Proved Proof.tla");
+        assertThat(report("tlaps/nested/Helper.tla")).doesNotExist();
+        assertThat(report("tlaps/Outside.tla")).doesNotExist();
+
+        var check = runner("check", "-Pproofs=true", "--offline", "--configuration-cache");
+        assertOutcome(check.build(), ":tlaps", SUCCESS);
+        Files.writeString(proof, "---- MODULE Proof ----\nTHEOREM FALSE OBVIOUS\n====\n");
+        writeTlaModel(models.resolve("Works.tla"), "---- MODULE Works ----\nTHEOREM TRUE OBVIOUS\n====\n");
+        var failed = check.buildAndFail();
+        assertOutputContains(failed, "Reusing configuration cache.", "1 module(s) failed TLAPS proof checking");
+        assertOutcome(failed, ":tlaps", FAILED);
+        assertReportContains("tlaps/nested/Proof.tla", "Unproved obligation in Proof.tla");
+        assertReportContains("tlaps/nested/Works.tla", "Proved Works.tla");
+
+        Files.delete(proof);
+        Files.delete(models.resolve("Works.tla"));
+        check.build();
+        assertThat(report("tlaps/nested/Works.tla/verification.log")).doesNotExist();
+        assertOutcome(check.build(), ":tlaps", NO_SOURCE);
     }
 
     @Test

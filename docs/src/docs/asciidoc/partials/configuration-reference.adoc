@@ -160,6 +160,10 @@ Applying a plugin does not register repositories automatically.
 |`allium.distribution("3.10.0")`
 |`https://github.com/juxt/allium-tools/releases/download`
 
+|`tlapsTool`
+|`tlaplus.tlapsDistribution("1.6.0-pre")`
+|`https://github.com/tlaplus/tlapm/releases/download`
+
 |`alloyTool`
 |`org.alloytools:org.alloytools.alloy.dist:6.2.0@jar`
 |Maven Central
@@ -170,6 +174,10 @@ Declaring a dependency replaces the default dependency for that configuration.
 `allium.distribution(version)` accepts a release version without the leading `v` and returns coordinates with the running platform's classifier and archive extension.
 Allium provisioning requires a release version from module coordinates; use `commandLine` for an already installed executable.
 Local JAR file dependencies work for TLC and Alloy.
+For TLAPS, `tlapsCommandLine` defaults to an empty list, enabling automatic provisioning.
+`tlapsRepository(url)` configures both its artifact repository and `tlapsDownloadBaseUrl` checksum lookup URL.
+With settings-owned repositories, set `tlapsDownloadBaseUrl` or the `formal.tlaps.downloadBaseUrl` Gradle property to the mirror base URL.
+`tlapsToolSha256` optionally pins the archive digest instead of retrieving it from release metadata or a mirror.
 Use `toolSha256` to pin them when needed; a versionless local TLC JAR does not receive the default release's checksum pin.
 
 The internal `formalVerificationSupport` configuration adds the support library to Java `testImplementation` with the plugin version as a preference.

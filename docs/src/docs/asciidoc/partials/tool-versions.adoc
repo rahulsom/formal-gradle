@@ -2,9 +2,10 @@
 
 === Select verifier versions
 
-After applying the plugins in the `plugins` block, use `tlaplusTool`, `alloyTool`, or `alliumTool` in `dependencies` to replace that tool's default.
+After applying the plugins in the `plugins` block, use `tlaplusTool`, `tlapsTool`, `alloyTool`, or `alliumTool` in `dependencies` to replace that tool's default.
 Each configuration expects one distribution.
 `allium.distribution(version)` selects the archive classifier and extension for the platform running Gradle.
+`tlaplus.tlapsDistribution(version)` selects a TLAPS release archive for the running platform.
 
 [source,kotlin]
 ----

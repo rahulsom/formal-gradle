@@ -6,6 +6,7 @@
 
 |Allium | `src/main/allium/**/*.allium` | `alliumCheck`, `alliumAnalyse`, `alliumPlan`, `alliumParse` | Allium 3.10.0
 |TLA+ | `src/main/tlaplus/**/*.cfg` and sibling `.tla` modules | `tlc` | TLC 1.7.4
+|TLA+ proofs | `src/main/tlaplus/**/*.tla` | `tlaps` | TLAPS 1.6.0-pre
 |Alloy | `src/main/alloy/**/*.als` | `alloyCheck` | Alloy 6.2.0
 |===
 
@@ -34,6 +35,37 @@ Gradle resolves the link:https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4[
 Pair each model configuration with a same-named module in the same directory, for example `Counter.cfg` and `Counter.tla`.
 Supporting modules can live alongside them.
 TLC state data goes under the report directory, and counterexample output is captured in the log.
+
+===== TLAPS proof checking
+
+The plugin provisions link:https://github.com/tlaplus/tlapm/releases/tag/1.6.0-pre[TLAPS 1.6.0-pre] through `tlapsTool`, including its standard modules and backend provers.
+Automatic provisioning supports macOS on ARM64 and glibc-based Linux on ARM64 and x86-64.
+The bundled Linux Z3 requires glibc 2.38 or later and libstdc++ with `GLIBCXX_3.4.32` support.
+On older systems, build a compatible TLAPS installation from source and configure `tlapsCommandLine` as described below.
+Register its upstream repository with `tlaplus { tlapsRepository() }`, or supply an HTTPS or `file:` mirror to `tlapsRepository(url)`.
+The first run verifies the archive against GitHub release metadata, the mirror's `X-Checksum-Sha256` header, or a `.sha256` sidecar.
+Set `FORMAL_TLAPS_GITHUB_TOKEN` to authenticate GitHub metadata requests.
+Verified installations under `build/tools/tlaps/` are reusable offline; the plugin checks the complete installation's contents and executable permissions before reuse.
+An absent or damaged installation requires online verification, a file mirror, or an explicit `tlapsToolSha256` digest.
+Run `./gradlew tlaps` to check proofs directly, or opt in to running it alongside TLC during `check`.
+
+[source,kotlin]
+----
+tlaplus {
+    tlapsEnabled.set(true)
+    tlapsIncludes.set(listOf("proofs/**/*.tla"))
+    tlapsExcludes.set(listOf("**/Helpers.tla"))
+}
+----
+
+The task uses the TLA+ `sourceDirectory` and selects all `.tla` files by default.
+The proof patterns apply independently of the TLC `includes` and `excludes`.
+Excluded helper modules remain available to TLAPS through its normal module lookup.
+Use `tlapsCommandLine.set(listOf("/path/to/tlapm", "--threads", "4"))` to bypass provisioning and supply a local executable and options.
+Local installations must support `--strict` and `--cache-dir`.
+
+Gradle runs each proof module from its containing directory and passes `--strict` so failed or incomplete proofs fail the task.
+Each module gets a combined `verification.log` and auxiliary files under `build/reports/tlaps/<source-relative-module-path>/`.
 
 ==== Alloy
 
