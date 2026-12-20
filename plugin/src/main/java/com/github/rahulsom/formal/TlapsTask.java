@@ -1,0 +1,190 @@
+package com.github.rahulsom.formal;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import javax.inject.Inject;
+import org.gradle.api.DefaultTask;
+import org.gradle.api.GradleException;
+import org.gradle.api.file.ArchiveOperations;
+import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.FileSystemOperations;
+import org.gradle.api.file.FileTree;
+import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.ListProperty;
+import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.IgnoreEmptyDirectories;
+import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.InputFile;
+import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.Internal;
+import org.gradle.api.tasks.LocalState;
+import org.gradle.api.tasks.Optional;
+import org.gradle.api.tasks.OutputDirectory;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
+import org.gradle.api.tasks.SkipWhenEmpty;
+import org.gradle.api.tasks.TaskAction;
+import org.gradle.process.ExecOperations;
+import org.gradle.work.DisableCachingByDefault;
+
+/** Runs a provisioned or local TLA+ Proof Manager on selected TLA+ modules. */
+@DisableCachingByDefault(because = "Proof checking runs an external tool")
+public abstract class TlapsTask extends DefaultTask {
+    /** Creates the Gradle proof checking task. */
+    public TlapsTask() {}
+
+    /** {@return the TLA+ source root used for source-relative report paths} */
+    @Internal
+    public abstract DirectoryProperty getSourceDirectory();
+
+    /** {@return all source files that can affect proofs, including imported helpers} */
+    @InputFiles
+    @IgnoreEmptyDirectories
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public FileTree getSourceFiles() {
+        return getSourceDirectory().getAsFileTree();
+    }
+
+    /** {@return the proof modules to check} */
+    @InputFiles
+    @SkipWhenEmpty
+    @IgnoreEmptyDirectories
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getModules();
+
+    /** {@return the executable and arguments that precede the generated TLAPS options} */
+    @Input
+    public abstract ListProperty<String> getCommandLine();
+
+    /** {@return the resolved TLAPS archive, absent for local launchers or empty source sets} */
+    @InputFile
+    @Optional
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getToolFile();
+
+    /** {@return the selected TLAPS release tag} */
+    @Input
+    @Optional
+    public abstract Property<String> getToolVersion();
+
+    /** {@return the repository base URL used for archive checksum lookup} */
+    @Input
+    public abstract Property<String> getDownloadBaseUrl();
+
+    /** {@return an optional expected archive digest} */
+    @Input
+    @Optional
+    public abstract Property<String> getToolSha256();
+
+    /** {@return whether network checksum lookup is disabled} */
+    @Input
+    public abstract Property<Boolean> getOffline();
+
+    /** {@return the cache for verified TLAPS installations} */
+    @LocalState
+    public abstract DirectoryProperty getToolDirectory();
+
+    /** {@return the report root for proof logs and TLAPS auxiliary files} */
+    @OutputDirectory
+    public abstract DirectoryProperty getReportDirectory();
+
+    /** {@return Gradle's process execution service} */
+    @Inject
+    protected abstract ExecOperations getExecOperations();
+
+    /** {@return Gradle's file system service} */
+    @Inject
+    protected abstract FileSystemOperations getFileSystemOperations();
+
+    /** {@return Gradle's injected archive service} */
+    @Inject
+    protected abstract ArchiveOperations getArchiveOperations();
+
+    private static boolean passesThroughDirectory(Path path, Path directory) throws IOException {
+        // Cleanup can remove an ancestor symlink even when its target is outside the other root.
+        for (var current = path.toAbsolutePath(); current != null; current = current.getParent()) {
+            if (current.toFile().getCanonicalFile().toPath().startsWith(directory)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Checks each module in strict mode and fails the task if any check fails.
+     *
+     * @throws IOException if provisioning or report files cannot be written or read
+     */
+    @TaskAction
+    public void prove() throws IOException {
+        var sourcePath = getSourceDirectory().get().getAsFile().toPath();
+        var sources = sourcePath.toFile().getCanonicalFile().toPath();
+        var reportFile = getReportDirectory().get().getAsFile();
+        var reports = reportFile.toPath();
+        if (Files.isSymbolicLink(reports)) {
+            throw new GradleException("reportDirectory must not be a symbolic link");
+        }
+        var canonicalReports = reportFile.getCanonicalFile().toPath();
+        if (passesThroughDirectory(sourcePath, canonicalReports) || passesThroughDirectory(reports, sources)) {
+            throw new GradleException("sourceDirectory and reportDirectory must not overlap");
+        }
+        var modules = new ArrayList<Path>();
+        for (var module : getModules().getFiles().stream().sorted().toList()) {
+            var path = module.getCanonicalFile().toPath();
+            if (!path.startsWith(sources) || path.equals(sources)) {
+                throw new GradleException("TLAPS module is outside sourceDirectory: " + module);
+            }
+            modules.add(path);
+        }
+        var launcher = getCommandLine().get();
+        if (launcher.isEmpty()) {
+            launcher = List.of(TlapsDistribution.forHost()
+                    .provision(
+                            getToolFile().get().getAsFile().toPath(),
+                            getToolVersion().get(),
+                            getToolDirectory().get().getAsFile().toPath(),
+                            getDownloadBaseUrl().get(),
+                            getToolSha256().getOrNull(),
+                            getOffline().get(),
+                            getArchiveOperations(),
+                            getFileSystemOperations(),
+                            getLogger())
+                    .toString());
+        }
+        if (launcher.get(0).isBlank()) {
+            throw new GradleException("tlapsCommandLine must start with the TLAPS executable");
+        }
+        getFileSystemOperations().delete(spec -> spec.delete(reports));
+        int failures = 0;
+        for (var path : modules) {
+            var relative = sources.relativize(path);
+            var report = reports.resolve(relative);
+            var log = report.resolve("verification.log");
+            Files.createDirectories(report);
+            var command = new ArrayList<>(launcher);
+            command.add("--strict");
+            command.add("--cache-dir");
+            command.add(report.resolve("cache").toString());
+            command.add(path.toString());
+            int status;
+            try {
+                status = VerifierProcess.execute(getExecOperations(), command, path.getParent(), log);
+            } catch (GradleException failure) {
+                throw new GradleException(
+                        "Could not launch TLAPS. Configure tlapsCommandLine to use a local TLAPS installation.",
+                        failure);
+            }
+            if (status != 0) {
+                failures++;
+                getLogger().error("{} failed TLAPS proof checking (exit {}). See {}", relative, status, log);
+                getLogger().error(Files.readString(log));
+            }
+        }
+        if (failures > 0) {
+            throw new GradleException(failures + " module(s) failed TLAPS proof checking. See " + reports);
+        }
+        getLogger().lifecycle("TLAPS reports are in {}", reports);
+    }
+}

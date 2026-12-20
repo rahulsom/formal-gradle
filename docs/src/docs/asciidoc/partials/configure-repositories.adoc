@@ -3,7 +3,7 @@
 === Configure verifier repositories
 
 [[_tool_repositories]]
-Gradle resolves all three verifier distributions from the consumer's repositories and caches them with its other dependencies.
+Gradle resolves verifier distributions from the consumer's repositories and caches them with its other dependencies.
 To add each verifier's upstream repository in `build.gradle.kts`, call its extension helper:
 
 [source,kotlin]
@@ -14,6 +14,7 @@ include::{examples-dir}/tool-repositories.gradle.kts[tag=tool-repositories]
 Pass a mirror base URL to `repository("https://artifacts.example.com/tlaplus/releases/download")` instead to use a proxy.
 The helpers register exclusive repositories for the tool coordinates, with artifact-only Ivy layouts for GitHub Releases and a Maven repository for Alloy.
 Allium's helper also selects the same base URL for checksum lookup.
+For TLAPS, use the separate `tlaplus.tlapsRepository()` or `tlaplus.tlapsRepository(url)` helper; it also configures the checksum URL.
 Repository registration is explicit; applying a plugin alone does not add repositories.
 The helpers accept HTTPS and local `file:` mirrors and reject HTTP URLs.
 

@@ -5,6 +5,19 @@ dependencyResolutionManagement {
         exclusiveContent {
             forRepository {
                 ivy {
+                    url = uri(
+                        providers.gradleProperty("formal.tlaps.downloadBaseUrl")
+                            .orElse("https://github.com/tlaplus/tlapm/releases/download").get()
+                    )
+                    patternLayout { artifact("[revision]/[artifact]-[revision]-[classifier].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("org.tlaplus", "tlapm") }
+        }
+        exclusiveContent {
+            forRepository {
+                ivy {
                     url = uri("https://github.com/tlaplus/tlaplus/releases/download")
                     patternLayout { artifact("v[revision]/[artifact].[ext]") }
                     metadataSources { artifact() }

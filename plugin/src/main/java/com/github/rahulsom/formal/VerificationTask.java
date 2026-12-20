@@ -6,7 +6,6 @@ import io.github.rahulsom.formal.support.TlcStates;
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
-import java.io.OutputStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -553,30 +552,7 @@ public abstract class VerificationTask extends DefaultTask {
     }
 
     private int execute(List<String> command, Path workingDirectory, Path log) throws IOException {
-        try (var output = Files.newOutputStream(log)) {
-            // Gradle closes stdout and stderr separately. Keep the shared log open until both finish.
-            var sharedLog = new OutputStream() {
-                @Override
-                public void write(int value) throws IOException {
-                    output.write(value);
-                }
-
-                @Override
-                public void write(byte[] bytes, int offset, int length) throws IOException {
-                    output.write(bytes, offset, length);
-                }
-            };
-            return getExecOperations()
-                    .exec(spec -> {
-                        spec.workingDir(workingDirectory);
-                        spec.commandLine(command);
-                        spec.getEnvironment().remove(AlliumDistribution.GITHUB_TOKEN_ENV);
-                        spec.setStandardOutput(sharedLog);
-                        spec.setErrorOutput(sharedLog);
-                        spec.setIgnoreExitValue(true);
-                    })
-                    .getExitValue();
-        }
+        return VerifierProcess.execute(getExecOperations(), command, workingDirectory, log);
     }
 
     static List<String> verificationArguments(Tool tool, Path specification, Path report, boolean disableTraceFiles) {
