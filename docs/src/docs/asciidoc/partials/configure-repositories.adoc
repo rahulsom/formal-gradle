@@ -4,6 +4,8 @@
 
 [[_tool_repositories]]
 Gradle resolves verifier distributions from the consumer's repositories and caches them with its other dependencies.
+Prefer an artifact repository such as Artifactory or Nexus for verifier tools and other dependencies, reusing the project's existing repositories and mirrors.
+Use the upstream repositories below when no suitable artifact repository is available.
 To add each verifier's upstream repository in `build.gradle.kts`, call its extension helper:
 
 [source,kotlin]

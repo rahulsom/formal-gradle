@@ -10,8 +10,23 @@ Binding schemas default to a valid Java package from the project group, otherwis
 Java binding consumers enable state exports automatically for eligible built-in models; Allium requires export plans for all selected specifications.
 The user guide is authored in AsciiDoc; its plain-text source and executable Kotlin DSL examples are linked below.
 
+## Instructions for agents
+
+- Prefer an artifact repository such as Artifactory or Nexus for TLA+, TLAPS, Alloy, Allium, the support library, and other dependencies.
+  Reuse the consuming project's configured repositories and mirrors; use upstream repositories when no suitable artifact repository is available.
+  Configure archive layouts and checksum lookup as described in the repository guide.
+- When using TLA+, always attempt proofs with TLAPS in addition to TLC model checking.
+  Write proof obligations for the model's intended properties, enable tlapsEnabled, and run tlaps.
+  If a proof cannot be completed or TLAPS cannot run, report the attempted proof and the specific blocker; do not claim it was proved.
+- Always generate bindings and write and run application conformance tests against exported model states.
+  Configure sibling .bindings schemas or bindingPackage and any required export plans, and ensure the tests execute with nonempty model evidence.
+  A passing verifier or successful binding generation alone does not complete this workflow.
+- Never describe what tests do in a README.
+  Document each model's purpose, assumptions, properties, and scope in documentation comments inside the model itself, using that language's comment syntax.
+
 ## Documentation
 
+- [Verifier repositories](https://rahulsom.github.io/formal-gradle/#configure-repositories): Artifact mirrors, repository helpers, archive layouts, and checksum lookup.
 - [Tutorials](https://rahulsom.github.io/formal-gradle/#tutorials): Check an Allium specification and its diagnostics, verify a TLA+ counter, check Alloy command expectations, and test Java code using exported states and generated bindings.
 - [How-to guides](https://rahulsom.github.io/formal-gradle/#how-to-guides): Configure plugins, repositories, versions, sources, local launchers, mirrors, bindings, analysis, and state exports.
 - [Reference](https://rahulsom.github.io/formal-gradle/#reference): Configuration defaults, tasks, reports, launcher contracts, Java APIs, binding schemas, expectations, and export plan formats.
