@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -31,6 +32,29 @@ import org.junit.jupiter.params.provider.ValueSource;
 class VerificationFailureTest {
     @TempDir
     Path directory;
+
+    @Test
+    void isolatesTlcTemporaryFilesBetweenConsumerProjects() throws Exception {
+        var temporaryDirectories = new HashSet<Path>();
+        for (var consumer : List.of("first consumer", "second consumer")) {
+            var task = task(Files.createDirectory(directory.resolve(consumer)));
+            var source = task.getSourceDirectory().get().getAsFile().toPath();
+            Files.writeString(source.resolve("A.cfg"), "pass");
+            Files.writeString(source.resolve("A.tla"), "fixture");
+            task.verify();
+            var temporaryDirectory = Path.of(Files.readAllLines(report(task, "A.cfg")).stream()
+                            .filter(line -> line.startsWith("TMPDIR="))
+                            .findFirst()
+                            .orElseThrow()
+                            .substring("TMPDIR=".length()))
+                    .toRealPath();
+            assertThat(temporaryDirectory).isDirectory();
+            assertThat(temporaryDirectory)
+                    .isNotEqualTo(Path.of(System.getProperty("java.io.tmpdir")).toRealPath());
+            temporaryDirectories.add(temporaryDirectory);
+        }
+        assertThat(temporaryDirectories).hasSize(2);
+    }
 
     @ParameterizedTest
     @EnabledOnOs({OS.LINUX, OS.MAC})
@@ -302,15 +326,20 @@ class VerificationFailureTest {
 
     private VerificationTask task() throws Exception {
         directory = directory.toRealPath();
-        var project =
-                ProjectBuilder.builder().withProjectDir(directory.toFile()).build();
+        return task(directory);
+    }
+
+    private VerificationTask task(Path projectDirectory) throws Exception {
+        var project = ProjectBuilder.builder()
+                .withProjectDir(projectDirectory.toFile())
+                .build();
         project.getPluginManager().apply(TlaPlusPlugin.class);
         var task = (VerificationTask) project.getTasks().getByName("tlc");
         Files.createDirectories(task.getSourceDirectory().get().getAsFile().toPath());
         var manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, VerificationProcess.class.getName());
-        var jar = directory.resolve("fixture.jar");
+        var jar = projectDirectory.resolve("fixture.jar");
         var entry = VerificationProcess.class.getName().replace('.', '/') + ".class";
         try (var output = new JarOutputStream(Files.newOutputStream(jar), manifest);
                 var input = VerificationProcess.class.getClassLoader().getResourceAsStream(entry)) {

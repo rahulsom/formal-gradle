@@ -23,7 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-latest, jdk: "17", gradle: wrapper }
+          - { runner: ubuntu-latest, jdk: "17", gradle: wrapper, primary: true }
           - { runner: ubuntu-latest, jdk: "21", gradle: wrapper }
           - { runner: ubuntu-latest, jdk: "25", gradle: wrapper }
           - { runner: ubuntu-latest, jdk: "17", gradle: "8.14.8" }
@@ -44,6 +44,7 @@ jobs:
           java-version: ${{ matrix.jdk }}
 
       - name: Set up Node.js for formatting
+        if: matrix.primary
         uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
@@ -58,29 +59,42 @@ jobs:
           build-scan-terms-of-use-agree: "yes"
 
       - name: Check release recovery safeguards
+        if: matrix.primary
         run: node --test scripts/release-support.test.mjs
 
       - name: Build plugins, support library, and documentation
+        if: matrix.primary
         shell: bash
         env:
           FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_TLAPS_GITHUB_TOKEN: ${{ github.token }}
-        run: ${{ matrix.gradle == 'wrapper' && './gradlew' || 'gradle' }} build --no-daemon --stacktrace
+        run: ./gradlew build --build-cache -PintegrationTestParallelism=2 --stacktrace
+
+      - name: Check Java and Gradle compatibility
+        if: ${{ !matrix.primary }}
+        shell: bash
+        env:
+          FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
+          FORMAL_TLAPS_GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          ${{ matrix.gradle == 'wrapper' && './gradlew' || 'gradle' }}
+          :plugin:build :formal-verification-support:build
+          --build-cache -PintegrationTestParallelism=2 --stacktrace
 
       - name: Validate release deployment runtime without publishing
         shell: bash
-        if: matrix.gradle == 'wrapper'
+        if: matrix.primary
         env:
           JRELEASER_GITHUB_TOKEN: validation-only
         run: >-
           ./gradlew jreleaserConfig -PreleaseVersion=0.1.0-rc.1
           -PsonatypeUsername=validation-only -PsonatypePassword=validation-only
-          --no-daemon --stacktrace
+          --build-cache --stacktrace
 
       - name: Upload documentation for GitHub Pages
         if: >-
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          matrix.runner == 'ubuntu-latest' && matrix.jdk == '17' && matrix.gradle == 'wrapper'
+          matrix.primary
         uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: docs/build/docs/asciidoc

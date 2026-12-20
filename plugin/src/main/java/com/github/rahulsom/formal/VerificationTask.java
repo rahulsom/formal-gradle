@@ -616,6 +616,10 @@ public abstract class VerificationTask extends DefaultTask {
         String jar = distribution.toString();
         var command = new ArrayList<String>();
         command.add(java);
+        if (tool == Tool.TLC) {
+            // TLC extracts and deletes standard modules by name, so concurrent JVMs need separate temp directories.
+            command.add("-Djava.io.tmpdir=" + getTemporaryDir().getAbsolutePath());
+        }
         command.addAll(getJvmArguments().get());
         if (tool == Tool.ALLOY
                 && (getRequireExpectations().get() || getExportStates().get())) {
