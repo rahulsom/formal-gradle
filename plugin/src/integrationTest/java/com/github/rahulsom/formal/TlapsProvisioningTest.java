@@ -169,10 +169,31 @@ class TlapsProvisioningTest {
 
         var differentTarget =
                 runner("--offline", "--no-build-cache", "-PproofTarget=other").withEnvironment(environment);
-        assertThat(differentTarget.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(differentTarget.buildAndFail().getOutput()).contains("proof depends on the other helper");
         assertThat(project.resolve("build/reports/tlaps/other/Proof.tla/verification.log"))
                 .isRegularFile();
         assertThat(report).doesNotExist();
+
+        var alias = Files.createDirectories(proof.getParent().resolveSibling("alias"))
+                .resolve("Proof.tla");
+        var validTarget = Path.of("..", "nested", "Proof.tla");
+        var failingTarget = Path.of("..", "other", "Proof.tla");
+        Files.createSymbolicLink(alias, validTarget);
+        var aliased =
+                runner("--offline", "--build-cache", "-PproofTarget=alias").withEnvironment(environment);
+        assertThat(aliased.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(aliased.build().task(":tlaps").getOutcome()).isEqualTo(UP_TO_DATE);
+        Files.delete(alias);
+        Files.createSymbolicLink(alias, failingTarget);
+        assertThat(aliased.buildAndFail().getOutput()).contains("proof depends on the other helper");
+
+        Files.delete(alias);
+        Files.createSymbolicLink(alias, validTarget);
+        assertThat(aliased.build().task(":tlaps").getOutcome()).isEqualTo(FROM_CACHE);
+        Files.delete(report);
+        Files.delete(alias);
+        Files.createSymbolicLink(alias, failingTarget);
+        assertThat(aliased.buildAndFail().getOutput()).contains("proof depends on the other helper");
     }
 
     private void createProofManagerMirror() throws Exception {
@@ -192,6 +213,10 @@ class TlapsProvisioningTest {
                 #!/bin/sh
                 printf 'solver=%s\\n' "${TLAPM_SMT_SOLVER-bundled}"
                 printf 'flatten=<%s>\\n' "${TLAPM_FLATTEN-unset}"
+                if grep -q '^Bound == 3$' Helper.tla; then
+                    echo "proof depends on the other helper"
+                    exit 1
+                fi
                 """);
         assertThat(executable.toFile().setExecutable(true)).isTrue();
         var version = TlapsDistribution.VERSION;

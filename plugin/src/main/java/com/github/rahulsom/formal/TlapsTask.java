@@ -81,10 +81,19 @@ public abstract class TlapsTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getModules();
 
-    /** {@return selected proof paths relative to the source root, including their containing directories} */
+    /**
+     * Returns the canonical proof targets relative to the canonical source root.
+     *
+     * @return the selected proof paths, sorted for fingerprinting
+     * @throws IOException if a canonical path cannot be resolved
+     */
     @Input
-    public List<String> getSelectedModulePaths() {
-        return VerifierSources.relativePaths(getSourceDirectory().get(), getModules());
+    public List<String> getSelectedModulePaths() throws IOException {
+        var sources = getSourceDirectory().get().getAsFile().getCanonicalFile().toPath();
+        return canonicalModules(sources).stream()
+                .map(path -> sources.relativize(path).toString())
+                .sorted()
+                .toList();
     }
 
     /** {@return the executable and arguments that precede the generated TLAPS options} */
@@ -171,6 +180,18 @@ public abstract class TlapsTask extends DefaultTask {
         return false;
     }
 
+    private List<Path> canonicalModules(Path sources) throws IOException {
+        var modules = new ArrayList<Path>();
+        for (var module : getModules().getFiles().stream().sorted().toList()) {
+            var path = module.getCanonicalFile().toPath();
+            if (!path.startsWith(sources) || path.equals(sources)) {
+                throw new GradleException("TLAPS module is outside sourceDirectory: " + module);
+            }
+            modules.add(path);
+        }
+        return modules;
+    }
+
     /**
      * Checks each module in strict mode and fails the task if any check fails.
      *
@@ -183,14 +204,7 @@ public abstract class TlapsTask extends DefaultTask {
         var reportFile = getReportDirectory().get().getAsFile();
         var reports = reportFile.toPath();
         validateOutputPath(sourcePath, sources, reports);
-        var modules = new ArrayList<Path>();
-        for (var module : getModules().getFiles().stream().sorted().toList()) {
-            var path = module.getCanonicalFile().toPath();
-            if (!path.startsWith(sources) || path.equals(sources)) {
-                throw new GradleException("TLAPS module is outside sourceDirectory: " + module);
-            }
-            modules.add(path);
-        }
+        var modules = canonicalModules(sources);
         var launcher = getCommandLine().get();
         if (launcher.isEmpty()) {
             launcher = List.of(TlapsDistribution.forHost()
