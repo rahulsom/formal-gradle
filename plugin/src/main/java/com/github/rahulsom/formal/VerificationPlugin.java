@@ -150,7 +150,7 @@ abstract class VerificationPlugin implements Plugin<Project> {
             task.getRequireExpectations().set(extension.getRequireExpectations());
             task.getExportDirectory().set(extension.getExportDirectory());
             // Included modules, export plans, and nested configurations affect verification too.
-            task.getModelFiles().from(extension.getSourceDirectory());
+            task.getModelFiles().from(task.getSourceDirectory());
             task.getSpecifications().from(specifications);
             if (extension instanceof AlliumExtension allium) {
                 task.getAlliumCommands().set(allium.getCommands());

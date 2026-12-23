@@ -38,6 +38,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Execution(ExecutionMode.CONCURRENT)
 class VerificationPluginTest {
@@ -239,17 +240,28 @@ class VerificationPluginTest {
         }
     }
 
-    @Test
-    void cachesTlcReportsAndExportsAndInvalidatesThemWhenAnImportedModuleChanges() throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void cachesTlcReportsAndExportsAndInvalidatesThemWhenAnImportedModuleChanges(boolean overrideSource)
+            throws IOException {
         Files.writeString(project.resolve("build.gradle.kts"), """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 tlaplus { repository(); exportStates.set(true) }
                 val overlappingOutputs = providers.gradleProperty("overlappingOutputs").isPresent
                 tasks.named<com.github.rahulsom.formal.VerificationTask>("tlc") {
+                    if (%s) {
+                        val models = layout.projectDirectory.dir("alternate-models")
+                        sourceDirectory.set(models)
+                        specifications.setFrom(models.file("Counter.cfg"))
+                    }
                     if (overlappingOutputs) exportDirectory.set(reportDirectory.dir("exports"))
                 }
-                """);
-        var source = Files.createDirectories(project.resolve("src/main/tlaplus"));
+                """.formatted(overrideSource));
+        if (overrideSource) {
+            fixture("Counter.tla", "src/main/tlaplus/Counter.tla");
+            fixture("Passing.cfg", "src/main/tlaplus/Counter.cfg");
+        }
+        var source = Files.createDirectories(project.resolve(overrideSource ? "alternate-models" : "src/main/tlaplus"));
         var helper = source.resolve("Bounds.tla");
         writeTlaModel(helper, "---- MODULE Bounds ----\nMaximum == 1\n====\n");
         writeTlaModel(source.resolve("Counter.tla"), """
