@@ -270,12 +270,8 @@ class VerificationPluginTest {
         var check = runner("tlc", "--build-cache", "--configuration-cache", "--info");
         var first = check.build();
         assertOutcome(first, ":tlc", SUCCESS);
-        assertOutputContains(
-                first,
-                "0/1 Counter.cfg",
-                "TLC Counter.cfg: Progress(",
-                "[0/2 queued]",
-                "TLC checked 1 configuration (0 failed)");
+        assertOutputContains(first, "0/1 Counter.cfg", "TLC Counter.cfg: Progress(", "[0/2 queued]");
+        assertThat(first.getOutput()).doesNotContain("TLC checked");
         var report = report("tlaplus/Counter.cfg/verification.log");
         var dump = project.resolve("build/formal/tlaplus/Counter.states.dump");
         var originalLog = Files.readString(report);
@@ -297,7 +293,7 @@ class VerificationPluginTest {
 
         writeTlaModel(helper, "---- MODULE Bounds ----\nMaximum == 0\n====\n");
         var changed = check.buildAndFail();
-        assertOutputContains(changed, "Reusing configuration cache.");
+        assertOutputContains(changed, "Reusing configuration cache.", "TLC checked 1 configuration (1 failed)");
         assertOutcome(changed, ":tlc", FAILED);
         assertReportContains("tlaplus/Counter.cfg", "Invariant Safe is violated");
         assertThat(hasFiles(project.resolve("build/formal/tlaplus"))).isFalse();
@@ -979,6 +975,7 @@ class VerificationPluginTest {
                 first,
                 "Checking TLC configuration " + Path.of("warehouse.tla", "Stock.cfg"),
                 "Checking TLC configuration " + Path.of("warehouse.tla", "Stock", "Unlocked.counterexample.cfg"));
+        assertThat(first.getOutput()).doesNotContain("TLC checked");
         assertThat(project.resolve("build/formal/tlaplus/warehouse.tla/Stock.states.dump"))
                 .isRegularFile();
         var traces = project.resolve("build/formal/tlaplus/warehouse.tla/Stock");

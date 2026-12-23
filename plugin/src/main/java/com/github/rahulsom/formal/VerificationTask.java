@@ -474,7 +474,7 @@ public abstract class VerificationTask extends DefaultTask {
                 if (progress != null) progress.completed();
             }
         }
-        if (tool == Tool.TLC) {
+        if (tool == Tool.TLC && failures > 0) {
             getLogger()
                     .lifecycle(
                             "TLC checked {} {} ({} failed)",
