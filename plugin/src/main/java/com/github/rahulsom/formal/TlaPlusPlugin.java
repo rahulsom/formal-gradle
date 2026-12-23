@@ -82,7 +82,6 @@ public class TlaPlusPlugin extends VerificationPlugin {
                     .convention(project.getLayout().getBuildDirectory().dir("tools/tlaps"));
             task.getReportDirectory()
                     .convention(project.getLayout().getBuildDirectory().dir("reports/tlaps"));
-            task.getOutputs().upToDateWhen(ignored -> false);
         });
         var enabled = extension.getTlapsEnabled();
         project.getTasks()

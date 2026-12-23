@@ -2,10 +2,9 @@ package com.github.rahulsom.formal;
 
 import io.github.rahulsom.formal.support.AlliumCli;
 import io.github.rahulsom.formal.support.AlliumVerifier;
-import io.github.rahulsom.formal.support.TlcStates;
 import java.io.File;
 import java.io.IOException;
-import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,6 +16,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.jar.Attributes;
+import java.util.jar.JarFile;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
@@ -28,6 +30,7 @@ import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Classpath;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
@@ -40,16 +43,19 @@ import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.internal.logging.progress.ProgressLogger;
+import org.gradle.internal.logging.progress.ProgressLoggerFactory;
 import org.gradle.process.ExecOperations;
-import org.gradle.work.DisableCachingByDefault;
+import org.gradle.workers.WorkerExecutionException;
+import org.gradle.workers.WorkerExecutor;
 
 /**
  * Runs a verifier for each selected specification and captures output in per-specification reports.
- * Language plugins supply the task's conventions and always rerun verification when sources are present.
  * Each process runs in its specification's directory; nonzero exits fail the task after all specifications run.
  */
-@DisableCachingByDefault(because = "Verification runs external tools")
+@CacheableTask
 public abstract class VerificationTask extends DefaultTask {
+    private static final Pattern JVM_MEMORY_OPTION = Pattern.compile("-Xm[sx][0-9]+[kKmMgG]?");
     private static final Pattern MAJOR_MINOR_VERSION = Pattern.compile("^(\\d+)\\.(\\d+)");
 
     /** Selects the launcher provisioning and generated arguments for a verification language. */
@@ -71,6 +77,10 @@ public abstract class VerificationTask extends DefaultTask {
         getRequireExpectations().convention(false);
         getAlliumCommands().convention(List.of("check"));
         getVerifyAlliumSnapshots().convention(true);
+        getOutputs().upToDateWhen(task -> ((VerificationTask) task).canReuseExistingOutputs());
+        getOutputs()
+                .doNotCacheIf(
+                        "The verifier can use undeclared inputs", task -> !((VerificationTask) task).canReuseResults());
         try {
             getRunnerClasspath()
                     .from(new File(VerificationTask.class
@@ -81,6 +91,56 @@ public abstract class VerificationTask extends DefaultTask {
         } catch (URISyntaxException e) {
             throw new GradleException("Cannot locate verifier runner", e);
         }
+    }
+
+    private boolean canReuseExistingOutputs() {
+        if (!canReuseResults()) return false;
+        // Gradle can restore outputs without entering the task action.
+        try {
+            validateOutputPaths(reportPath(), exportPath());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return true;
+    }
+
+    private boolean canReuseResults() {
+        if (!getCommandLine().get().isEmpty()) return false;
+        if (getTool().get() == Tool.ALLIUM) return true;
+        if (isJvmOptionsInjected()
+                || !getJvmArguments().get().stream().allMatch(JVM_MEMORY_OPTION.asMatchPredicate())) {
+            return false;
+        }
+        return getTool().get() != Tool.TLC
+                || usesSelfContainedTlcArguments(getArguments().get()) && !isUsingExternalTlcModules();
+    }
+
+    private static boolean usesSelfContainedTlcArguments(List<String> arguments) {
+        for (int index = 0; index < arguments.size(); index++) {
+            var option = arguments.get(index);
+            if (List.of("-tool", "-deadlock", "-nowarning", "-difftrace", "-terse", "-view")
+                    .contains(option)) continue;
+            // Options such as -recover, -config and -dump can access files outside the task's inputs or outputs.
+            if (!List.of("-workers", "-seed", "-fp", "-fpmem", "-coverage", "-checkpoint", "-dfid")
+                            .contains(option)
+                    || ++index == arguments.size()
+                    || !arguments.get(index).matches("[0-9]+([.][0-9]+)?|auto")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** {@return the platform and Java runtime used by the managed verifiers} */
+    @Input
+    public List<String> getVerifierRuntime() {
+        return VerifierProcess.runtimeIdentity();
+    }
+
+    /** {@return whether a Java verifier inherits JVM launcher options from the environment} */
+    @Input
+    public boolean isJvmOptionsInjected() {
+        return getTool().get() != Tool.ALLIUM && VerifierProcess.hasInjectedJvmOptions();
     }
 
     /**
@@ -262,6 +322,28 @@ public abstract class VerificationTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getSpecifications();
 
+    /** {@return selected specification paths relative to the source root, including their containing directories} */
+    @Input
+    public List<String> getSelectedSpecificationPaths() {
+        return VerifierSources.relativePaths(getSourceDirectory().get(), getSpecifications());
+    }
+
+    /** {@return whether a managed TLC configuration resolves a module outside the tracked source tree} */
+    @Input
+    public boolean isUsingExternalTlcModules() {
+        if (getTool().get() != Tool.TLC || !getCommandLine().get().isEmpty()) return false;
+        try {
+            var source =
+                    getSourceDirectory().get().getAsFile().getCanonicalFile().toPath();
+            for (var configuration : getSpecifications().getFiles()) {
+                if (!tlcModuleFor(configuration).getCanonicalFile().toPath().startsWith(source)) return true;
+            }
+            return false;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /**
      * Returns the report root, which is cleared before each verification run.
      * Defaults to {@code build/reports/<language>}; each source-relative specification path becomes
@@ -288,6 +370,10 @@ public abstract class VerificationTask extends DefaultTask {
     @Inject
     protected abstract FileSystemOperations getFileSystemOperations();
 
+    /** {@return Gradle's renderer for live task status} */
+    @Inject
+    protected abstract ProgressLoggerFactory getProgressLoggerFactory();
+
     /**
      * Provides archive access when provisioning a native Allium launcher.
      *
@@ -311,23 +397,11 @@ public abstract class VerificationTask extends DefaultTask {
         }
         var exporting = managed
                 && (getExportStates().get() || getExportCounterexamples().get());
-        var exportDirectory = managed ? getExportDirectory().getOrNull() : null;
-        var exports =
-                exportDirectory == null ? null : exportDirectory.getAsFile().toPath();
+        var exports = managed ? exportPath() : null;
         if (exporting && exports == null)
             throw new GradleException("exportDirectory must be configured when exports are enabled");
-        var reports = getReportDirectory().get().getAsFile().toPath();
-        if (Files.isSymbolicLink(reports)) throw new GradleException("reportDirectory must not be a symbolic link");
-        if (managed && exports != null) {
-            if (Files.isSymbolicLink(exports))
-                throw new GradleException("exportDirectory must not be a symbolic link for built-in verification");
-            var exportPath = exports.toFile().getCanonicalFile().toPath();
-            var reportPath = reports.toFile().getCanonicalFile().toPath();
-            if (passesThroughDirectory(exports, reportPath) || passesThroughDirectory(reports, exportPath))
-                throw new GradleException(
-                        "reportDirectory and exportDirectory must not overlap for built-in verification");
-            getFileSystemOperations().delete(spec -> spec.delete(exports));
-        }
+        validateOutputPaths(reportPath(), exports);
+        if (exports != null) getFileSystemOperations().delete(spec -> spec.delete(exports));
         Path staged = null;
         try {
             if (exporting) {
@@ -344,6 +418,26 @@ public abstract class VerificationTask extends DefaultTask {
         }
     }
 
+    private Path reportPath() {
+        return getReportDirectory().get().getAsFile().toPath();
+    }
+
+    private Path exportPath() {
+        var directory = getExportDirectory().getOrNull();
+        return directory == null ? null : directory.getAsFile().toPath();
+    }
+
+    private static void validateOutputPaths(Path reports, Path exports) throws IOException {
+        if (Files.isSymbolicLink(reports)) throw new GradleException("reportDirectory must not be a symbolic link");
+        if (exports == null) return;
+        if (Files.isSymbolicLink(exports))
+            throw new GradleException("exportDirectory must not be a symbolic link for built-in verification");
+        var exportPath = exports.toFile().getCanonicalFile().toPath();
+        var reportPath = reports.toFile().getCanonicalFile().toPath();
+        if (passesThroughDirectory(exports, reportPath) || passesThroughDirectory(reports, exportPath))
+            throw new GradleException("reportDirectory and exportDirectory must not overlap for built-in verification");
+    }
+
     private static boolean passesThroughDirectory(Path path, Path directory) throws IOException {
         // Cleanup can remove a parent symlink even when the final output resolves outside that directory.
         for (var current = path.toAbsolutePath(); current != null; current = current.getParent()) {
@@ -351,6 +445,10 @@ public abstract class VerificationTask extends DefaultTask {
         }
         return false;
     }
+
+    /** {@return Gradle's shared worker pool for independent verification cases} */
+    @Inject
+    protected abstract WorkerExecutor getWorkerExecutor();
 
     private void verifyBatch(Path exportRoot) throws IOException {
         var sourceDirectory = getSourceDirectory().get().getAsFile().toPath();
@@ -366,19 +464,92 @@ public abstract class VerificationTask extends DefaultTask {
         boolean disableTraceFiles = tool == Tool.TLC
                 && (!configuredCommand.isEmpty()
                         || usesTlcTraceOptions(getToolVersion().getOrElse("")));
-        int failures = 0;
+        String monitoringClasspath =
+                tool == Tool.TLC && hasRunnableSpecification && canReuseResults() ? tlcMonitoringClasspath() : "";
+        int failures;
+        if (!monitoringClasspath.isEmpty() && specifications.size() > 1) {
+            failures = verifyParallelTlc(
+                    specifications,
+                    reportDirectory.toPath(),
+                    exportRoot,
+                    launcher,
+                    disableTraceFiles,
+                    monitoringClasspath);
+        } else {
+            ProgressLogger progress = tool == Tool.TLC
+                    ? getProgressLoggerFactory()
+                            .newOperation(VerificationTask.class)
+                            .start("Checking TLA+ models", "TLC " + progressBar(0, specifications.size()))
+                    : null;
+            try {
+                failures = verifySpecifications(
+                        sourceDirectory,
+                        reportDirectory.toPath(),
+                        specifications,
+                        tool,
+                        launcher,
+                        disableTraceFiles,
+                        exportRoot,
+                        progress,
+                        monitoringClasspath);
+            } finally {
+                if (progress != null) progress.completed();
+            }
+        }
+        if (tool == Tool.TLC && failures > 0) {
+            getLogger()
+                    .lifecycle(
+                            "TLC checked {} {} ({} failed)",
+                            specifications.size(),
+                            specifications.size() == 1 ? "configuration" : "configurations",
+                            failures);
+        }
+        if (failures > 0) {
+            throw new GradleException(failures + " specification(s) failed. See " + reportDirectory);
+        }
+        getLogger().lifecycle("Verification reports are in {}", reportDirectory);
+    }
 
-        for (File specification : specifications) {
-            Path relative = sourceDirectory.relativize(specification.toPath());
-            Path report = reportDirectory.toPath().resolve(relative);
+    private int verifySpecifications(
+            Path sourceDirectory,
+            Path reportDirectory,
+            List<File> specifications,
+            Tool tool,
+            List<String> launcher,
+            boolean disableTraceFiles,
+            Path exportRoot,
+            ProgressLogger progress,
+            String monitoringClasspath)
+            throws IOException {
+        int failures = 0;
+        for (int index = 0; index < specifications.size(); index++) {
+            Path specification = specifications.get(index).toPath();
+            Path relative = sourceDirectory.relativize(specification);
+            Path report = reportDirectory.resolve(relative);
             Path log = report.resolve("verification.log");
+            Consumer<String> onLine = null;
+            if (progress != null) {
+                var bar = "TLC " + progressBar(index, specifications.size());
+                var status = bar + " " + relative;
+                progress.progress(status);
+                getLogger().info("{}", status);
+                onLine = new TlcProgress(progress, getLogger(), relative.toString(), () -> bar);
+            }
             Files.createDirectories(log.getParent());
             int status;
             try {
-                status =
-                        runVerifier(tool, launcher, disableTraceFiles, specification.toPath(), report, log, exportRoot);
+                status = runVerifier(
+                        tool,
+                        launcher,
+                        disableTraceFiles,
+                        specification,
+                        report,
+                        log,
+                        exportRoot,
+                        onLine,
+                        monitoringClasspath);
             } catch (GradleException | IllegalArgumentException failure) {
-                if (Thread.currentThread().isInterrupted() || interrupted(failure)) throw failure;
+                if (Thread.currentThread().isInterrupted() || VerifierProcess.interrupted(failure)) throw failure;
                 Files.writeString(
                         log,
                         failure.toString() + System.lineSeparator(),
@@ -395,11 +566,13 @@ public abstract class VerificationTask extends DefaultTask {
                 if (Files.isRegularFile(log)) getLogger().error(Files.readString(log));
             }
         }
+        return failures;
+    }
 
-        if (failures > 0) {
-            throw new GradleException(failures + " specification(s) failed. See " + reportDirectory);
-        }
-        getLogger().lifecycle("Verification reports are in {}", reportDirectory);
+    private static String progressBar(int completed, int total) {
+        int width = 10;
+        int filled = (int) ((long) completed * width / total);
+        return "[" + "=".repeat(filled) + " ".repeat(width - filled) + "] " + completed + "/" + total;
     }
 
     private int runVerifier(
@@ -409,9 +582,11 @@ public abstract class VerificationTask extends DefaultTask {
             Path specification,
             Path report,
             Path log,
-            Path exportRoot)
+            Path exportRoot,
+            Consumer<String> onLine,
+            String monitoringClasspath)
             throws IOException {
-        if (tool == Tool.TLC) {
+        if (tool == Tool.TLC && !getCommandLine().get().isEmpty()) {
             File moduleFile = tlcModuleFor(specification.toFile());
             if (!moduleFile.isFile()) {
                 Files.writeString(
@@ -477,45 +652,15 @@ public abstract class VerificationTask extends DefaultTask {
         }
 
         if (getCommandLine().get().isEmpty() && tool == Tool.TLC) {
-            var scenario = TlcScenario.from(specification);
-            boolean exportTrace = getExportCounterexamples().get()
-                    && !scenario.expectedViolation().isEmpty();
-            var command = new ArrayList<>(launcher);
-            var arguments = getArguments().get();
-            if (exportTrace) {
-                scenario.requireUnaliasedTrace();
-                for (var option : List.of("-continue", "-dfid", "-difftrace", "-terse", "-view")) {
-                    if (arguments.contains(option)) {
-                        throw new GradleException("TLC counterexample exports require full traces without " + option);
-                    }
-                }
-                if (!arguments.contains("-tool")) command.add("-tool");
-            }
-            command.addAll(arguments);
-            if (disableTraceFiles) command.addAll(List.of("-noGenerateSpecTE", "-noGenerateSpecTEBin"));
-            command.addAll(
-                    List.of("-metadir", report.resolve("states").toString(), "-config", specification.toString()));
-            if (getExportStates().get()
-                    && specification.equals(scenario.module()
-                            .resolveSibling(
-                                    scenario.module().getFileName().toString().replace(".tla", ".cfg")))) {
-                var relativeModule =
-                        getSourceDirectory().get().getAsFile().toPath().relativize(scenario.module());
-                var dump = TlcStates.dumpPrefix(exportRoot, relativeModule);
-                Files.createDirectories(dump.getParent());
-                command.addAll(List.of("-dump", dump.toString()));
-            }
-            command.add(scenario.module().getFileName().toString());
-            var status = execute(command, scenario.module().getParent(), log);
-            var output = Files.readString(log);
-            if (!scenario.accepts(status, output)) return 1;
-            if (exportTrace) {
-                var relative = getSourceDirectory().get().getAsFile().toPath().relativize(specification);
-                var trace = TlcStates.counterexamplePath(exportRoot, relative);
-                Files.createDirectories(trace.getParent());
-                Files.writeString(trace, TlcCounterexample.dump(output, scenario.expectedViolation()));
-            }
-            return 0;
+            return tlcRun(
+                            launcher,
+                            disableTraceFiles,
+                            specification,
+                            report,
+                            getTemporaryDir().toPath(),
+                            exportRoot,
+                            monitoringClasspath)
+                    .run(getExecOperations(), onLine);
         }
 
         if (getCommandLine().get().isEmpty()
@@ -541,14 +686,82 @@ public abstract class VerificationTask extends DefaultTask {
         return execute(command, specification.getParent(), log);
     }
 
-    private static boolean interrupted(Throwable failure) {
-        for (var cause = failure; cause != null; cause = cause.getCause()) {
-            if (cause instanceof InterruptedException || cause instanceof InterruptedIOException) {
-                Thread.currentThread().interrupt();
-                return true;
+    private String tlcMonitoringClasspath() {
+        var distribution = getToolFile().get().getAsFile();
+        try (var jar = new JarFile(distribution)) {
+            var manifest = jar.getManifest();
+            if (manifest != null
+                    && "tlc2.TLC".equals(manifest.getMainAttributes().getValue(Attributes.Name.MAIN_CLASS))) {
+                return distribution + File.pathSeparator + getRunnerClasspath().getAsPath();
             }
+        } catch (IOException ignored) {
+            // Let the normal launcher report invalid or unavailable distributions.
         }
-        return false;
+        return "";
+    }
+
+    private TlcRun tlcRun(
+            List<String> launcher,
+            boolean disableTraceFiles,
+            Path specification,
+            Path report,
+            Path scratch,
+            Path exports,
+            String monitoringClasspath) {
+        return new TlcRun(
+                specification.toFile(),
+                getSourceDirectory().get().getAsFile(),
+                report.toFile(),
+                scratch.toFile(),
+                exports == null ? null : exports.toFile(),
+                launcher,
+                getArguments().get(),
+                disableTraceFiles,
+                getExportStates().get(),
+                getExportCounterexamples().get(),
+                monitoringClasspath);
+    }
+
+    private int verifyParallelTlc(
+            List<File> specifications,
+            Path reports,
+            Path exports,
+            List<String> launcher,
+            boolean disableTraceFiles,
+            String monitoringClasspath) {
+        var source = getSourceDirectory().get().getAsFile().toPath();
+        var scratch = getTemporaryDir().toPath().resolve("configurations");
+        var queue = getWorkerExecutor().noIsolation();
+        var batch = TlcWork.startBatch(getProgressLoggerFactory(), specifications.size());
+        try {
+            try {
+                for (var specification : specifications) {
+                    var path = specification.toPath();
+                    var relative = source.relativize(path);
+                    var run = tlcRun(
+                            launcher,
+                            disableTraceFiles,
+                            path,
+                            reports.resolve(relative),
+                            scratch.resolve(relative),
+                            exports,
+                            monitoringClasspath);
+                    queue.submit(TlcWork.class, parameters -> {
+                        parameters.getRun().set(run);
+                        parameters.getBatchId().set(batch);
+                    });
+                }
+            } finally {
+                queue.await();
+            }
+            return 0;
+        } catch (WorkerExecutionException failure) {
+            int failed = failure.getCauses().size();
+            getLogger().lifecycle("TLC checked {} configurations ({} failed)", specifications.size(), failed);
+            throw new GradleException(failed + " specification(s) failed. See " + reports, failure);
+        } finally {
+            TlcWork.endBatch(batch);
+        }
     }
 
     private int execute(List<String> command, Path workingDirectory, Path log) throws IOException {
@@ -616,10 +829,6 @@ public abstract class VerificationTask extends DefaultTask {
         String jar = distribution.toString();
         var command = new ArrayList<String>();
         command.add(java);
-        if (tool == Tool.TLC) {
-            // TLC extracts and deletes standard modules by name, so concurrent JVMs need separate temp directories.
-            command.add("-Djava.io.tmpdir=" + getTemporaryDir().getAbsolutePath());
-        }
         command.addAll(getJvmArguments().get());
         if (tool == Tool.ALLOY
                 && (getRequireExpectations().get() || getExportStates().get())) {

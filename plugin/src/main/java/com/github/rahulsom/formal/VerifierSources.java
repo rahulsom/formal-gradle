@@ -1,8 +1,10 @@
 package com.github.rahulsom.formal;
 
+import java.io.File;
 import java.util.List;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.FileTree;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
@@ -73,6 +75,15 @@ public abstract class VerifierSources implements ValueSource<Boolean, VerifierSo
                     .anyMatch(file -> VerificationTask.tlcModuleFor(file).isFile());
         }
         return !files.isEmpty();
+    }
+
+    static List<String> relativePaths(Directory sourceDirectory, FileCollection selectedFiles) {
+        var source = sourceDirectory.getAsFile().toPath().normalize();
+        return selectedFiles.getFiles().stream()
+                .map(File::toPath)
+                .map(path -> source.relativize(path.normalize()).toString())
+                .sorted()
+                .toList();
     }
 
     static FileTree matching(Directory directory, String filePattern, List<String> includes, List<String> excludes) {

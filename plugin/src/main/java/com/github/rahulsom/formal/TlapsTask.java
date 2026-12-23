@@ -1,6 +1,7 @@
 package com.github.rahulsom.formal;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,12 +17,12 @@ import org.gradle.api.file.FileTree;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
-import org.gradle.api.tasks.LocalState;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
@@ -29,13 +30,37 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.process.ExecOperations;
-import org.gradle.work.DisableCachingByDefault;
 
 /** Runs a provisioned or local TLA+ Proof Manager on selected TLA+ modules. */
-@DisableCachingByDefault(because = "Proof checking runs an external tool")
+@CacheableTask
 public abstract class TlapsTask extends DefaultTask {
     /** Creates the Gradle proof checking task. */
-    public TlapsTask() {}
+    public TlapsTask() {
+        getOutputs().upToDateWhen(task -> ((TlapsTask) task).canReuseExistingOutputs());
+        getOutputs()
+                .doNotCacheIf(
+                        "A custom TLAPS launcher or SMT solver can use undeclared inputs",
+                        task -> !((TlapsTask) task).canReuseResults());
+    }
+
+    /** {@return the platform running the managed proof checker} */
+    @Input
+    public List<String> getVerifierRuntime() {
+        return VerifierProcess.runtimeIdentity();
+    }
+
+    /** {@return whether TLAPS inherits an external SMT solver override} */
+    @Input
+    public boolean isSmtSolverOverridden() {
+        return System.getenv("TLAPM_SMT_SOLVER") != null;
+    }
+
+    /** {@return the TLAPS obligation flattening setting, if present in the environment} */
+    @Input
+    @Optional
+    public String getFlattenSetting() {
+        return System.getenv("TLAPM_FLATTEN");
+    }
 
     /** {@return the TLA+ source root used for source-relative report paths} */
     @Internal
@@ -55,6 +80,21 @@ public abstract class TlapsTask extends DefaultTask {
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getModules();
+
+    /**
+     * Returns the canonical proof targets relative to the canonical source root.
+     *
+     * @return the selected proof paths, sorted for fingerprinting
+     * @throws IOException if a canonical path cannot be resolved
+     */
+    @Input
+    public List<String> getSelectedModulePaths() throws IOException {
+        var sources = getSourceDirectory().get().getAsFile().getCanonicalFile().toPath();
+        return canonicalModules(sources).stream()
+                .map(path -> sources.relativize(path).toString())
+                .sorted()
+                .toList();
+    }
 
     /** {@return the executable and arguments that precede the generated TLAPS options} */
     @Input
@@ -84,8 +124,8 @@ public abstract class TlapsTask extends DefaultTask {
     @Input
     public abstract Property<Boolean> getOffline();
 
-    /** {@return the cache for verified TLAPS installations} */
-    @LocalState
+    /** {@return the cache for verified TLAPS installations, retained when reports are restored} */
+    @Internal
     public abstract DirectoryProperty getToolDirectory();
 
     /** {@return the report root for proof logs and TLAPS auxiliary files} */
@@ -104,12 +144,52 @@ public abstract class TlapsTask extends DefaultTask {
     @Inject
     protected abstract ArchiveOperations getArchiveOperations();
 
+    private boolean canReuseResults() {
+        return getCommandLine().get().isEmpty() && !isSmtSolverOverridden();
+    }
+
+    private boolean canReuseExistingOutputs() {
+        if (!canReuseResults()) return false;
+        var source = getSourceDirectory().get().getAsFile();
+        try {
+            validateOutputPath(
+                    source.toPath(),
+                    source.getCanonicalFile().toPath(),
+                    getReportDirectory().get().getAsFile().toPath());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return true;
+    }
+
+    private static void validateOutputPath(Path sourcePath, Path sources, Path reports) throws IOException {
+        if (Files.isSymbolicLink(reports)) {
+            throw new GradleException("reportDirectory must not be a symbolic link");
+        }
+        var canonicalReports = reports.toFile().getCanonicalFile().toPath();
+        if (passesThroughDirectory(sourcePath, canonicalReports) || passesThroughDirectory(reports, sources)) {
+            throw new GradleException("sourceDirectory and reportDirectory must not overlap");
+        }
+    }
+
     private static boolean passesThroughDirectory(Path path, Path directory) throws IOException {
         // Cleanup can remove an ancestor symlink even when its target is outside the other root.
         for (var current = path.toAbsolutePath(); current != null; current = current.getParent()) {
             if (current.toFile().getCanonicalFile().toPath().startsWith(directory)) return true;
         }
         return false;
+    }
+
+    private List<Path> canonicalModules(Path sources) throws IOException {
+        var modules = new ArrayList<Path>();
+        for (var module : getModules().getFiles().stream().sorted().toList()) {
+            var path = module.getCanonicalFile().toPath();
+            if (!path.startsWith(sources) || path.equals(sources)) {
+                throw new GradleException("TLAPS module is outside sourceDirectory: " + module);
+            }
+            modules.add(path);
+        }
+        return modules;
     }
 
     /**
@@ -123,21 +203,8 @@ public abstract class TlapsTask extends DefaultTask {
         var sources = sourcePath.toFile().getCanonicalFile().toPath();
         var reportFile = getReportDirectory().get().getAsFile();
         var reports = reportFile.toPath();
-        if (Files.isSymbolicLink(reports)) {
-            throw new GradleException("reportDirectory must not be a symbolic link");
-        }
-        var canonicalReports = reportFile.getCanonicalFile().toPath();
-        if (passesThroughDirectory(sourcePath, canonicalReports) || passesThroughDirectory(reports, sources)) {
-            throw new GradleException("sourceDirectory and reportDirectory must not overlap");
-        }
-        var modules = new ArrayList<Path>();
-        for (var module : getModules().getFiles().stream().sorted().toList()) {
-            var path = module.getCanonicalFile().toPath();
-            if (!path.startsWith(sources) || path.equals(sources)) {
-                throw new GradleException("TLAPS module is outside sourceDirectory: " + module);
-            }
-            modules.add(path);
-        }
+        validateOutputPath(sourcePath, sources, reports);
+        var modules = canonicalModules(sources);
         var launcher = getCommandLine().get();
         if (launcher.isEmpty()) {
             launcher = List.of(TlapsDistribution.forHost()

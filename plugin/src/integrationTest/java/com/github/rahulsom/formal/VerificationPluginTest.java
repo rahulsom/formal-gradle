@@ -38,6 +38,7 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Execution(ExecutionMode.CONCURRENT)
 class VerificationPluginTest {
@@ -239,13 +240,28 @@ class VerificationPluginTest {
         }
     }
 
-    @Test
-    void configurationCacheObservesChangesToImportedModules() throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void cachesTlcReportsAndExportsAndInvalidatesThemWhenAnImportedModuleChanges(boolean overrideSource)
+            throws IOException {
         Files.writeString(project.resolve("build.gradle.kts"), """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 tlaplus { repository(); exportStates.set(true) }
-                """);
-        var source = Files.createDirectories(project.resolve("src/main/tlaplus"));
+                val overlappingOutputs = providers.gradleProperty("overlappingOutputs").isPresent
+                tasks.named<com.github.rahulsom.formal.VerificationTask>("tlc") {
+                    if (%s) {
+                        val models = layout.projectDirectory.dir("alternate-models")
+                        sourceDirectory.set(models)
+                        specifications.setFrom(models.file("Counter.cfg"))
+                    }
+                    if (overlappingOutputs) exportDirectory.set(reportDirectory.dir("exports"))
+                }
+                """.formatted(overrideSource));
+        if (overrideSource) {
+            fixture("Counter.tla", "src/main/tlaplus/Counter.tla");
+            fixture("Passing.cfg", "src/main/tlaplus/Counter.cfg");
+        }
+        var source = Files.createDirectories(project.resolve(overrideSource ? "alternate-models" : "src/main/tlaplus"));
         var helper = source.resolve("Bounds.tla");
         writeTlaModel(helper, "---- MODULE Bounds ----\nMaximum == 1\n====\n");
         writeTlaModel(source.resolve("Counter.tla"), """
@@ -255,16 +271,120 @@ class VerificationPluginTest {
                 Init == count = 0
                 Next == count' = 1
                 Safe == count <= Maximum
+                Live == []<>(count >= 0)
                 ====
                 """);
-        writeTlcConfig(source.resolve("Counter.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\n");
-        assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
+        writeTlcConfig(source.resolve("Counter.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\nPROPERTY Live\n");
+        Files.writeString(project.resolve("settings.gradle.kts"), """
+
+            buildCache { local { directory = file(".gradle/verification-cache") } }
+            """, StandardOpenOption.APPEND);
+        var check = runner("tlc", "--build-cache", "--configuration-cache", "--info");
+        var first = check.build();
+        assertOutcome(first, ":tlc", SUCCESS);
+        assertOutputContains(first, "0/1 Counter.cfg", "TLC Counter.cfg: Progress(", "[0/2 queued]");
+        assertThat(first.getOutput()).doesNotContain("TLC checked");
+        var report = report("tlaplus/Counter.cfg/verification.log");
+        var dump = project.resolve("build/formal/tlaplus/Counter.states.dump");
+        var originalLog = Files.readString(report);
+        var originalDump = Files.readString(dump);
+        var unchanged = check.build();
+        assertOutcome(unchanged, ":tlc", TaskOutcome.UP_TO_DATE);
+        assertOutputContains(unchanged, "Reusing configuration cache.");
+
+        Files.delete(report);
+        Files.delete(dump);
+        assertOutcome(check.build(), ":tlc", TaskOutcome.FROM_CACHE);
+        assertThat(Files.readString(report)).isEqualTo(originalLog);
+        assertThat(Files.readString(dump)).isEqualTo(originalDump);
+
+        var invalidOutputs =
+                runner("tlc", "--build-cache", "-PoverlappingOutputs").buildAndFail();
+        assertOutputContains(invalidOutputs, "reportDirectory and exportDirectory must not overlap");
+        assertThat(Files.readString(report)).isEqualTo(originalLog);
+
         writeTlaModel(helper, "---- MODULE Bounds ----\nMaximum == 0\n====\n");
-        var changed = runner("tlc", "--configuration-cache").buildAndFail();
-        assertOutputContains(changed, "Reusing configuration cache.");
+        var changed = check.buildAndFail();
+        assertOutputContains(changed, "Reusing configuration cache.", "TLC checked 1 configuration (1 failed)");
         assertOutcome(changed, ":tlc", FAILED);
         assertReportContains("tlaplus/Counter.cfg", "Invariant Safe is violated");
         assertThat(hasFiles(project.resolve("build/formal/tlaplus"))).isFalse();
+    }
+
+    @Test
+    void distinguishesFlatTlcSelectionsWithTheSameFilename() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins { id("io.github.rahulsom.formal.tlaplus") }
+                tlaplus { repository() }
+                val selected = providers.gradleProperty("case").getOrElse("safe")
+                tasks.named<com.github.rahulsom.formal.VerificationTask>("tlc") {
+                    specifications.setFrom(layout.projectDirectory.file("src/main/tlaplus/$selected/Counter.cfg"))
+                }
+                """);
+        for (var name : List.of("safe", "unsafe")) {
+            fixture("Counter.tla", "src/main/tlaplus/" + name + "/Counter.tla");
+            fixture("Passing.cfg", "src/main/tlaplus/" + name + "/Counter.cfg");
+        }
+        var unsafe = project.resolve("src/main/tlaplus/unsafe/Counter.tla");
+        Files.writeString(unsafe, Files.readString(unsafe).replace("n <= 1", "n <= 0"));
+
+        var safe = runner("tlc", "--no-build-cache", "--configuration-cache");
+        assertOutcome(safe.build(), ":tlc", SUCCESS);
+        assertOutcome(safe.build(), ":tlc", TaskOutcome.UP_TO_DATE);
+        var failed = runner("tlc", "--no-build-cache", "--configuration-cache", "-Pcase=unsafe")
+                .buildAndFail();
+        assertOutcome(failed, ":tlc", FAILED);
+        assertReportContains("tlaplus/unsafe/Counter.cfg", "Invariant Bounded is violated");
+    }
+
+    @Test
+    void rerunsTlcWhenAGroupedConfigurationResolvesAnExternalModule() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins { id("io.github.rahulsom.formal.tlaplus") }
+                tlaplus {
+                    repository()
+                    sourceDirectory.set(layout.projectDirectory.dir("models/Counter"))
+                }
+                """);
+        Files.writeString(project.resolve("settings.gradle.kts"), """
+
+                buildCache { local { directory = file(".gradle/verification-cache") } }
+                """, StandardOpenOption.APPEND);
+        fixture("Counter.tla", "models/Counter.tla");
+        fixture("Passing.cfg", "models/Counter/Regression.cfg");
+
+        var check = runner("tlc", "--build-cache", "--configuration-cache");
+        assertOutcome(check.build(), ":tlc", SUCCESS);
+        assertOutcome(check.build(), ":tlc", SUCCESS);
+
+        var module = project.resolve("models/Counter.tla");
+        Files.writeString(module, Files.readString(module).replace("n <= 1", "n <= 0"));
+        assertOutcome(check.buildAndFail(), ":tlc", FAILED);
+        assertReportContains("tlaplus/Regression.cfg", "Invariant Bounded is violated");
+    }
+
+    @Test
+    void rerunsTlcWhenJvmOptionsAreRemoved() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins { id("io.github.rahulsom.formal.tlaplus") }
+                tlaplus { repository() }
+                """);
+        fixture("Counter.tla", "src/main/tlaplus/Counter.tla");
+        fixture("Passing.cfg", "src/main/tlaplus/Counter.cfg");
+        var environment = new HashMap<>(System.getenv());
+        List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS").forEach(environment::remove);
+        var injected = new HashMap<>(environment);
+        injected.put("JAVA_TOOL_OPTIONS", "-Dformal.test.injected=true");
+
+        var check = runner("tlc", "--no-build-cache", "--configuration-cache");
+        assertOutcome(check.withEnvironment(injected).build(), ":tlc", SUCCESS);
+        assertOutcome(check.build(), ":tlc", SUCCESS);
+        assertReportContains("tlaplus/Counter.cfg", "-Dformal.test.injected=true");
+
+        assertOutcome(check.withEnvironment(environment).build(), ":tlc", SUCCESS);
+        assertThat(Files.readString(report("tlaplus/Counter.cfg/verification.log")))
+                .doesNotContain("-Dformal.test.injected=true");
+        assertOutcome(check.build(), ":tlc", TaskOutcome.UP_TO_DATE);
     }
 
     @ParameterizedTest
@@ -395,7 +515,9 @@ class VerificationPluginTest {
         assertThat(report("alloy/orders/Orders.als/results/receipt.json")).isRegularFile();
 
         BuildResult cached = runner("check", "--configuration-cache").build();
-        assertVerificationSucceeded(cached);
+        for (var task : List.of(":tlc", ":alloyCheck", ":alliumCheck")) {
+            assertOutcome(cached, task, TaskOutcome.UP_TO_DATE);
+        }
         assertOutputContains(cached, "Reusing configuration cache.");
         assertThat(cached.getOutput()).as(cached::getOutput).doesNotContain("Verifying Allium ");
 
@@ -732,7 +854,7 @@ class VerificationPluginTest {
         var implementation = project.resolve("src/main/java/sample/DecisionPolicy.java");
         Files.writeString(implementation, Files.readString(implementation).replace("x && y", "x || y"));
         var failed = runner("test").buildAndFail();
-        assertOutcome(failed, ":" + language + "Check", SUCCESS);
+        assertOutcome(failed, ":" + language + "Check", TaskOutcome.UP_TO_DATE);
         assertOutcome(failed, ":test", FAILED);
         assertThat(Files.readString(project.resolve("build/test-results/test/TEST-sample.DecisionConformanceTest.xml")))
                 .contains("<failure", "DecisionState[");
@@ -911,7 +1033,13 @@ class VerificationPluginTest {
         writeTlcConfig(
                 scenarios.resolve("Initial.counterexample.cfg"), "INIT Init\nNEXT Next\nINVARIANT InitiallyUnsafe\n");
         appendExample("tlc-scenarios.gradle.kts", "build.gradle.kts");
-        assertOutcome(runner("tlc", "--configuration-cache").build(), ":tlc", SUCCESS);
+        var first = runner("tlc", "--configuration-cache", "--info").build();
+        assertOutcome(first, ":tlc", SUCCESS);
+        assertOutputContains(
+                first,
+                "Checking TLC configuration " + Path.of("warehouse.tla", "Stock.cfg"),
+                "Checking TLC configuration " + Path.of("warehouse.tla", "Stock", "Unlocked.counterexample.cfg"));
+        assertThat(first.getOutput()).doesNotContain("TLC checked");
         assertThat(project.resolve("build/formal/tlaplus/warehouse.tla/Stock.states.dump"))
                 .isRegularFile();
         var traces = project.resolve("build/formal/tlaplus/warehouse.tla/Stock");
@@ -921,12 +1049,21 @@ class VerificationPluginTest {
         assertThat(TlcStates.read(traces.resolve("Initial.counterexample.dump"), List.of("count")))
                 .extracting(state -> state.get("count"))
                 .containsExactly("0");
+        for (var configuration : List.of(
+                "warehouse.tla/Stock.cfg",
+                "warehouse.tla/Stock/Unlocked.counterexample.cfg",
+                "warehouse.tla/Stock/Initial.counterexample.cfg")) {
+            var scratchModule = project.resolve("build/tmp/tlc/configurations")
+                    .resolve(configuration)
+                    .resolve("Naturals.tla");
+            assertReportContains("tlaplus/" + configuration, "Parsing file " + scratchModule);
+        }
         assertReportContains("tlaplus/warehouse.tla/Stock/Unlocked.counterexample.cfg", "Invariant Empty is violated");
         assertReportContains(
                 "tlaplus/warehouse.tla/Stock/Initial.counterexample.cfg",
                 "Invariant InitiallyUnsafe is violated by the initial state:");
         var cached = runner("tlc", "--configuration-cache").build();
-        assertOutcome(cached, ":tlc", SUCCESS);
+        assertOutcome(cached, ":tlc", TaskOutcome.UP_TO_DATE);
         assertOutputContains(cached, "Reusing configuration cache.");
         var buildFile = project.resolve("build.gradle.kts");
         var build = Files.readString(buildFile);
@@ -1018,7 +1155,7 @@ class VerificationPluginTest {
             """.formatted(language, task), StandardOpenOption.APPEND);
         assertOutcome(runner(task, "--configuration-cache").build(), ":" + task, SUCCESS);
         var cachedBuiltin = runner(task, "--configuration-cache").build();
-        assertOutcome(cachedBuiltin, ":" + task, SUCCESS);
+        assertOutcome(cachedBuiltin, ":" + task, TaskOutcome.UP_TO_DATE);
         assertOutputContains(cachedBuiltin, "Reusing configuration cache.");
     }
 
@@ -1058,7 +1195,7 @@ class VerificationPluginTest {
         for (var attempt = 0; attempt < 2; attempt++) {
             var builtin = runner(task, "--configuration-cache", "-PexpectedExports=true")
                     .build();
-            assertOutcome(builtin, ":" + task, SUCCESS);
+            assertOutcome(builtin, ":" + task, attempt == 0 ? SUCCESS : TaskOutcome.UP_TO_DATE);
             if (attempt > 0) assertOutputContains(builtin, "Reusing configuration cache.");
             assertThat(hasFiles(project.resolve("build/formal/" + language))).isTrue();
         }
@@ -1092,7 +1229,7 @@ class VerificationPluginTest {
         assertThat(Files.readString(previousReport)).isEqualTo("previous check");
         assertThat(Files.readString(previousExport)).isEqualTo("previous export");
         var cached = runner(task, "--configuration-cache").build();
-        assertOutcome(cached, ":" + task, SUCCESS);
+        assertOutcome(cached, ":" + task, TaskOutcome.UP_TO_DATE);
         assertOutputContains(cached, "Reusing configuration cache.");
     }
 
@@ -1109,7 +1246,7 @@ class VerificationPluginTest {
         assertThat(Files.readString(report("allium/warehouse/Stock.allium/parse.json")))
                 .contains("\"module\"");
         var cached = runner("alliumCheck", "--configuration-cache").build();
-        assertOutcome(cached, ":alliumCheck", SUCCESS);
+        assertOutcome(cached, ":alliumCheck", TaskOutcome.UP_TO_DATE);
         assertOutputContains(cached, "Reusing configuration cache.");
     }
 
