@@ -23,7 +23,6 @@ import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
-import org.gradle.api.tasks.LocalState;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
@@ -37,18 +36,23 @@ import org.gradle.process.ExecOperations;
 public abstract class TlapsTask extends DefaultTask {
     /** Creates the Gradle proof checking task. */
     public TlapsTask() {
-        getOutputs()
-                .upToDateWhen(task -> ((TlapsTask) task).getCommandLine().get().isEmpty());
+        getOutputs().upToDateWhen(task -> ((TlapsTask) task).canReuseExistingOutputs());
         getOutputs()
                 .doNotCacheIf(
-                        "A custom TLAPS launcher can change independently of its command line",
-                        task -> !((TlapsTask) task).getCommandLine().get().isEmpty());
+                        "A custom TLAPS launcher or SMT solver can use undeclared inputs",
+                        task -> !((TlapsTask) task).canReuseResults());
     }
 
     /** {@return the platform running the managed proof checker} */
     @Input
     public List<String> getVerifierRuntime() {
         return VerifierProcess.runtimeIdentity();
+    }
+
+    /** {@return whether TLAPS inherits an external SMT solver override} */
+    @Input
+    public boolean isSmtSolverOverridden() {
+        return System.getenv("TLAPM_SMT_SOLVER") != null;
     }
 
     /** {@return the TLA+ source root used for source-relative report paths} */
@@ -98,8 +102,8 @@ public abstract class TlapsTask extends DefaultTask {
     @Input
     public abstract Property<Boolean> getOffline();
 
-    /** {@return the cache for verified TLAPS installations} */
-    @LocalState
+    /** {@return the cache for verified TLAPS installations, retained when reports are restored} */
+    @Internal
     public abstract DirectoryProperty getToolDirectory();
 
     /** {@return the report root for proof logs and TLAPS auxiliary files} */
@@ -118,8 +122,12 @@ public abstract class TlapsTask extends DefaultTask {
     @Inject
     protected abstract ArchiveOperations getArchiveOperations();
 
+    private boolean canReuseResults() {
+        return getCommandLine().get().isEmpty() && !isSmtSolverOverridden();
+    }
+
     private boolean canReuseExistingOutputs() {
-        if (!getCommandLine().get().isEmpty()) return false;
+        if (!canReuseResults()) return false;
         var source = getSourceDirectory().get().getAsFile();
         try {
             validateOutputPath(

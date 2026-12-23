@@ -303,6 +303,30 @@ class VerificationPluginTest {
         assertThat(hasFiles(project.resolve("build/formal/tlaplus"))).isFalse();
     }
 
+    @Test
+    void rerunsTlcWhenJvmOptionsAreRemoved() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins { id("io.github.rahulsom.formal.tlaplus") }
+                tlaplus { repository() }
+                """);
+        fixture("Counter.tla", "src/main/tlaplus/Counter.tla");
+        fixture("Passing.cfg", "src/main/tlaplus/Counter.cfg");
+        var environment = new HashMap<>(System.getenv());
+        List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS").forEach(environment::remove);
+        var injected = new HashMap<>(environment);
+        injected.put("JAVA_TOOL_OPTIONS", "-Dformal.test.injected=true");
+
+        var check = runner("tlc", "--no-build-cache", "--configuration-cache");
+        assertOutcome(check.withEnvironment(injected).build(), ":tlc", SUCCESS);
+        assertOutcome(check.build(), ":tlc", SUCCESS);
+        assertReportContains("tlaplus/Counter.cfg", "-Dformal.test.injected=true");
+
+        assertOutcome(check.withEnvironment(environment).build(), ":tlc", SUCCESS);
+        assertThat(Files.readString(report("tlaplus/Counter.cfg/verification.log")))
+                .doesNotContain("-Dformal.test.injected=true");
+        assertOutcome(check.build(), ":tlc", TaskOutcome.UP_TO_DATE);
+    }
+
     @ParameterizedTest
     @CsvSource({"tlaplus,tlc", "alloy,alloyCheck", "allium,alliumCheck"})
     void publishesExportsOnlyForSuccessfulCurrentModels(String language, String task) throws IOException {

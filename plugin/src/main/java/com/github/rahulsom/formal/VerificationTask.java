@@ -107,7 +107,7 @@ public abstract class VerificationTask extends DefaultTask {
     private boolean canReuseResults() {
         if (!getCommandLine().get().isEmpty()) return false;
         if (getTool().get() == Tool.ALLIUM) return true;
-        if (VerifierProcess.hasInjectedJvmOptions()
+        if (isJvmOptionsInjected()
                 || !getJvmArguments().get().stream().allMatch(JVM_MEMORY_OPTION.asMatchPredicate())) {
             return false;
         }
@@ -135,6 +135,12 @@ public abstract class VerificationTask extends DefaultTask {
     @Input
     public List<String> getVerifierRuntime() {
         return VerifierProcess.runtimeIdentity();
+    }
+
+    /** {@return whether a Java verifier inherits JVM launcher options from the environment} */
+    @Input
+    public boolean isJvmOptionsInjected() {
+        return getTool().get() != Tool.ALLIUM && VerifierProcess.hasInjectedJvmOptions();
     }
 
     /**

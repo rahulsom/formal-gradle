@@ -1,16 +1,22 @@
 package com.github.rahulsom.formal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gradle.testkit.runner.TaskOutcome.FROM_CACHE;
 import static org.gradle.testkit.runner.TaskOutcome.NO_SOURCE;
 import static org.gradle.testkit.runner.TaskOutcome.SUCCESS;
 import static org.gradle.testkit.runner.TaskOutcome.UP_TO_DATE;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import org.gradle.api.GradleException;
 import org.gradle.testkit.runner.GradleRunner;
@@ -78,6 +84,95 @@ class TlapsProvisioningTest {
 
         Files.writeString(proof, "---- MODULE Proof ----\nTHEOREM FALSE OBVIOUS\n====\n");
         assertThat(cached.buildAndFail().getOutput()).contains("1 module(s) failed TLAPS proof checking");
+    }
+
+    @Test
+    void validatesTlaPlusCacheReuseAndKeepsTheVerifiedInstallation() throws Exception {
+        assumeTrue(hasBundledDistribution(), "TLAPS has no bundled distribution for this platform");
+        var proof = consumer();
+        createProofManagerMirror();
+        var buildFile = project.resolve("build.gradle.kts");
+        Files.writeString(
+                buildFile,
+                Files.readString(buildFile)
+                                .replace(
+                                        "tlapsRepository()",
+                                        "tlapsRepository(layout.projectDirectory.dir(\"mirror\").asFile.toURI().toString())")
+                        + """
+
+                val overlap = providers.gradleProperty("overlappingOutputs").isPresent
+                tasks.named<com.github.rahulsom.formal.TlapsTask>("tlaps") {
+                    if (overlap) reportDirectory.set(sourceDirectory.dir("nested"))
+                }
+                """);
+        Files.writeString(project.resolve("settings.gradle.kts"), """
+
+                buildCache { local { directory = file(".gradle/verification-cache") } }
+                """, StandardOpenOption.APPEND);
+        var environment = new HashMap<>(System.getenv());
+        environment.remove("TLAPM_SMT_SOLVER");
+
+        var check = runner("--offline", "--build-cache").withEnvironment(environment);
+        assertThat(check.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        Path receipt;
+        try (var paths = Files.walk(project.resolve("build/tools/tlaps"))) {
+            receipt = paths.filter(path -> path.endsWith(".verified-sha256"))
+                    .findFirst()
+                    .orElseThrow();
+        }
+        var report = project.resolve("build/reports/tlaps/nested/Proof.tla/verification.log");
+        Files.delete(report);
+        assertThat(check.build().task(":tlaps").getOutcome()).isEqualTo(FROM_CACHE);
+        assertThat(receipt).isRegularFile();
+        assertThat(Files.readString(report)).contains("solver=bundled");
+
+        var invalid = runner("--offline", "--build-cache", "-PoverlappingOutputs")
+                .withEnvironment(environment)
+                .buildAndFail();
+        assertThat(invalid.getOutput()).contains("sourceDirectory and reportDirectory must not overlap");
+        assertThat(proof).isRegularFile();
+
+        var override = new HashMap<>(environment);
+        override.put("TLAPM_SMT_SOLVER", "fixture solver override");
+        assertThat(check.withEnvironment(override).build().task(":tlaps").getOutcome())
+                .isEqualTo(SUCCESS);
+        assertThat(check.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(Files.readString(report)).contains("solver=fixture solver override");
+
+        var withoutOverride = runner("--offline", "--no-build-cache").withEnvironment(environment);
+        assertThat(withoutOverride.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(Files.readString(report)).contains("solver=bundled");
+        assertThat(withoutOverride.build().task(":tlaps").getOutcome()).isEqualTo(UP_TO_DATE);
+    }
+
+    private void createProofManagerMirror() throws Exception {
+        var bundle = project.resolve("bundle");
+        for (var path : List.of(
+                "tlapm/lib/tlapm/stdlib/TLAPS.tla",
+                "tlapm/lib/tlapm/backends/bin/z3",
+                "tlapm/lib/tlapm/backends/bin/ls4",
+                "tlapm/lib/tlapm/backends/bin/ptl_to_trp")) {
+            var file = bundle.resolve(path);
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "");
+        }
+        var executable = bundle.resolve("tlapm/bin/tlapm");
+        Files.createDirectories(executable.getParent());
+        Files.writeString(executable, "#!/bin/sh\nprintf 'solver=%s\\n' \"${TLAPM_SMT_SOLVER-bundled}\"\n");
+        assertThat(executable.toFile().setExecutable(true)).isTrue();
+        var version = TlapsDistribution.VERSION;
+        var mirror = Files.createDirectories(project.resolve("mirror").resolve(version));
+        var archive = mirror.resolve(
+                "tlapm-" + version + "-" + TlapsDistribution.forHost().classifier() + ".tar.gz");
+        var tar = new ProcessBuilder("tar", "-czf", archive.toString(), "-C", bundle.toString(), "tlapm")
+                .redirectErrorStream(true)
+                .start();
+        var output = new String(tar.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertThat(tar.waitFor()).as(output).isZero();
+        var digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(archive));
+        Files.writeString(
+                archive.resolveSibling(archive.getFileName() + ".sha256"),
+                HexFormat.of().formatHex(digest));
     }
 
     private static boolean hasBundledDistribution() {

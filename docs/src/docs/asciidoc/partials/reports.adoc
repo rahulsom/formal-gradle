@@ -11,6 +11,7 @@ Restored logs describe the original run and may include its paths and timings.
 Changes to model files, the verifier distribution, or verifier options cause Gradle to check the new inputs.
 
 Custom launchers run every time. JVM options beyond heap sizing, injected JVM options, and TLC options that may read or write external files also disable reuse.
+Managed TLAPS runs with a `TLAPM_SMT_SOLVER` override also execute each time.
 For models that access external data, declare that data as additional task inputs or force execution with `--rerun-tasks`.
 
 Independent configurations using the managed TLC launcher run concurrently in Gradle's worker pool.
