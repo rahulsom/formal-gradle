@@ -112,7 +112,7 @@ public abstract class VerificationTask extends DefaultTask {
             return false;
         }
         return getTool().get() != Tool.TLC
-                || usesSelfContainedTlcArguments(getArguments().get());
+                || usesSelfContainedTlcArguments(getArguments().get()) && !isUsingExternalTlcModules();
     }
 
     private static boolean usesSelfContainedTlcArguments(List<String> arguments) {
@@ -321,6 +321,28 @@ public abstract class VerificationTask extends DefaultTask {
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getSpecifications();
+
+    /** {@return selected specification paths relative to the source root, including their containing directories} */
+    @Input
+    public List<String> getSelectedSpecificationPaths() {
+        return VerifierSources.relativePaths(getSourceDirectory().get(), getSpecifications());
+    }
+
+    /** {@return whether a managed TLC configuration resolves a module outside the tracked source tree} */
+    @Input
+    public boolean isUsingExternalTlcModules() {
+        if (getTool().get() != Tool.TLC || !getCommandLine().get().isEmpty()) return false;
+        try {
+            var source =
+                    getSourceDirectory().get().getAsFile().getCanonicalFile().toPath();
+            for (var configuration : getSpecifications().getFiles()) {
+                if (!tlcModuleFor(configuration).getCanonicalFile().toPath().startsWith(source)) return true;
+            }
+            return false;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     /**
      * Returns the report root, which is cleared before each verification run.

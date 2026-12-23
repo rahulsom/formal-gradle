@@ -55,6 +55,13 @@ public abstract class TlapsTask extends DefaultTask {
         return System.getenv("TLAPM_SMT_SOLVER") != null;
     }
 
+    /** {@return the TLAPS obligation flattening setting, if present in the environment} */
+    @Input
+    @Optional
+    public String getFlattenSetting() {
+        return System.getenv("TLAPM_FLATTEN");
+    }
+
     /** {@return the TLA+ source root used for source-relative report paths} */
     @Internal
     public abstract DirectoryProperty getSourceDirectory();
@@ -73,6 +80,12 @@ public abstract class TlapsTask extends DefaultTask {
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getModules();
+
+    /** {@return selected proof paths relative to the source root, including their containing directories} */
+    @Input
+    public List<String> getSelectedModulePaths() {
+        return VerifierSources.relativePaths(getSourceDirectory().get(), getModules());
+    }
 
     /** {@return the executable and arguments that precede the generated TLAPS options} */
     @Input

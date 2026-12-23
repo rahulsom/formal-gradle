@@ -300,6 +300,58 @@ class VerificationPluginTest {
     }
 
     @Test
+    void distinguishesFlatTlcSelectionsWithTheSameFilename() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins { id("io.github.rahulsom.formal.tlaplus") }
+                tlaplus { repository() }
+                val selected = providers.gradleProperty("case").getOrElse("safe")
+                tasks.named<com.github.rahulsom.formal.VerificationTask>("tlc") {
+                    specifications.setFrom(layout.projectDirectory.file("src/main/tlaplus/$selected/Counter.cfg"))
+                }
+                """);
+        for (var name : List.of("safe", "unsafe")) {
+            fixture("Counter.tla", "src/main/tlaplus/" + name + "/Counter.tla");
+            fixture("Passing.cfg", "src/main/tlaplus/" + name + "/Counter.cfg");
+        }
+        var unsafe = project.resolve("src/main/tlaplus/unsafe/Counter.tla");
+        Files.writeString(unsafe, Files.readString(unsafe).replace("n <= 1", "n <= 0"));
+
+        var safe = runner("tlc", "--no-build-cache", "--configuration-cache");
+        assertOutcome(safe.build(), ":tlc", SUCCESS);
+        assertOutcome(safe.build(), ":tlc", TaskOutcome.UP_TO_DATE);
+        var failed = runner("tlc", "--no-build-cache", "--configuration-cache", "-Pcase=unsafe")
+                .buildAndFail();
+        assertOutcome(failed, ":tlc", FAILED);
+        assertReportContains("tlaplus/unsafe/Counter.cfg", "Invariant Bounded is violated");
+    }
+
+    @Test
+    void rerunsTlcWhenAGroupedConfigurationResolvesAnExternalModule() throws IOException {
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                plugins { id("io.github.rahulsom.formal.tlaplus") }
+                tlaplus {
+                    repository()
+                    sourceDirectory.set(layout.projectDirectory.dir("models/Counter"))
+                }
+                """);
+        Files.writeString(project.resolve("settings.gradle.kts"), """
+
+                buildCache { local { directory = file(".gradle/verification-cache") } }
+                """, StandardOpenOption.APPEND);
+        fixture("Counter.tla", "models/Counter.tla");
+        fixture("Passing.cfg", "models/Counter/Regression.cfg");
+
+        var check = runner("tlc", "--build-cache", "--configuration-cache");
+        assertOutcome(check.build(), ":tlc", SUCCESS);
+        assertOutcome(check.build(), ":tlc", SUCCESS);
+
+        var module = project.resolve("models/Counter.tla");
+        Files.writeString(module, Files.readString(module).replace("n <= 1", "n <= 0"));
+        assertOutcome(check.buildAndFail(), ":tlc", FAILED);
+        assertReportContains("tlaplus/Regression.cfg", "Invariant Bounded is violated");
+    }
+
+    @Test
     void rerunsTlcWhenJvmOptionsAreRemoved() throws IOException {
         Files.writeString(project.resolve("build.gradle.kts"), """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }

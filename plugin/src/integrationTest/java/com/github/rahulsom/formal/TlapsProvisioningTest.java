@@ -90,6 +90,9 @@ class TlapsProvisioningTest {
     void validatesTlaPlusCacheReuseAndKeepsTheVerifiedInstallation() throws Exception {
         assumeTrue(hasBundledDistribution(), "TLAPS has no bundled distribution for this platform");
         var proof = consumer();
+        var other = Files.createDirectories(proof.getParent().resolveSibling("other"));
+        Files.copy(proof, other.resolve("Proof.tla"));
+        Files.writeString(other.resolve("Helper.tla"), "---- MODULE Helper ----\nBound == 3\n====\n");
         createProofManagerMirror();
         var buildFile = project.resolve("build.gradle.kts");
         Files.writeString(
@@ -101,7 +104,9 @@ class TlapsProvisioningTest {
                         + """
 
                 val overlap = providers.gradleProperty("overlappingOutputs").isPresent
+                val proofTarget = providers.gradleProperty("proofTarget").getOrElse("nested")
                 tasks.named<com.github.rahulsom.formal.TlapsTask>("tlaps") {
+                    modules.setFrom(sourceDirectory.file("$proofTarget/Proof.tla"))
                     if (overlap) reportDirectory.set(sourceDirectory.dir("nested"))
                 }
                 """);
@@ -111,6 +116,7 @@ class TlapsProvisioningTest {
                 """, StandardOpenOption.APPEND);
         var environment = new HashMap<>(System.getenv());
         environment.remove("TLAPM_SMT_SOLVER");
+        environment.remove("TLAPM_FLATTEN");
 
         var check = runner("--offline", "--build-cache").withEnvironment(environment);
         assertThat(check.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
@@ -143,6 +149,30 @@ class TlapsProvisioningTest {
         assertThat(withoutOverride.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
         assertThat(Files.readString(report)).contains("solver=bundled");
         assertThat(withoutOverride.build().task(":tlaps").getOutcome()).isEqualTo(UP_TO_DATE);
+
+        var flatten = new HashMap<>(environment);
+        flatten.put("TLAPM_FLATTEN", "");
+        assertThat(withoutOverride
+                        .withEnvironment(flatten)
+                        .build()
+                        .task(":tlaps")
+                        .getOutcome())
+                .isEqualTo(SUCCESS);
+        assertThat(Files.readString(report)).contains("flatten=<>");
+        assertThat(withoutOverride
+                        .withEnvironment(environment)
+                        .build()
+                        .task(":tlaps")
+                        .getOutcome())
+                .isEqualTo(SUCCESS);
+        assertThat(Files.readString(report)).contains("flatten=<unset>");
+
+        var differentTarget =
+                runner("--offline", "--no-build-cache", "-PproofTarget=other").withEnvironment(environment);
+        assertThat(differentTarget.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(project.resolve("build/reports/tlaps/other/Proof.tla/verification.log"))
+                .isRegularFile();
+        assertThat(report).doesNotExist();
     }
 
     private void createProofManagerMirror() throws Exception {
@@ -158,7 +188,11 @@ class TlapsProvisioningTest {
         }
         var executable = bundle.resolve("tlapm/bin/tlapm");
         Files.createDirectories(executable.getParent());
-        Files.writeString(executable, "#!/bin/sh\nprintf 'solver=%s\\n' \"${TLAPM_SMT_SOLVER-bundled}\"\n");
+        Files.writeString(executable, """
+                #!/bin/sh
+                printf 'solver=%s\\n' "${TLAPM_SMT_SOLVER-bundled}"
+                printf 'flatten=<%s>\\n' "${TLAPM_FLATTEN-unset}"
+                """);
         assertThat(executable.toFile().setExecutable(true)).isTrue();
         var version = TlapsDistribution.VERSION;
         var mirror = Files.createDirectories(project.resolve("mirror").resolve(version));
