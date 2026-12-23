@@ -13,6 +13,7 @@ public abstract class TlaPlusExtension extends VerificationExtension {
     public TlaPlusExtension() {
         getExportCounterexamples().convention(false);
         getTlapsEnabled().convention(false);
+        getTlapsVersion().convention(TlapsDistribution.VERSION);
         getTlapsIncludes().convention(List.of("**/*.tla"));
         getTlapsExcludes().convention(List.of());
         getTlapsCommandLine().convention(List.of());
@@ -32,6 +33,14 @@ public abstract class TlaPlusExtension extends VerificationExtension {
      * @return the opt-in proof checking setting
      */
     public abstract Property<Boolean> getTlapsEnabled();
+
+    /**
+     * Selects the TLAPS version, including {@code 1.5.0} for older Linux systems.
+     * Also selects the protocol used by a local launcher.
+     *
+     * @return the release version or tag, defaulting to {@code 1.6.0-pre}
+     */
+    public abstract Property<String> getTlapsVersion();
 
     /**
      * Selects the proof modules relative to the TLA+ source directory using Ant-style patterns.

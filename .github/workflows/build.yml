@@ -99,18 +99,46 @@ jobs:
         with:
           path: docs/build/docs/asciidoc
 
+  legacy-tlaps:
+    name: TLAPS 1.5.0 on Ubuntu 22.04
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Set up Gradle and validate the wrapper
+        uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          validate-wrappers: true
+
+      - name: Check the published TLAPS 1.5.0 installer
+        run: ./gradlew :plugin:integrationTest --tests '*LegacyTlapsProvisioningTest' --stacktrace
+
   build-result:
     name: Build result
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, legacy-tlaps]
     if: ${{ always() }}
     steps:
       - name: Check build matrix result
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          LEGACY_TLAPS_RESULT: ${{ needs.legacy-tlaps.result }}
         run: |
           if [[ "$BUILD_RESULT" != success ]]; then
             echo "::error::Build matrix finished with status $BUILD_RESULT"
+            exit 1
+          fi
+          if [[ "$LEGACY_TLAPS_RESULT" != success ]]; then
+            echo "::error::Legacy TLAPS check finished with status $LEGACY_TLAPS_RESULT"
             exit 1
           fi
 
