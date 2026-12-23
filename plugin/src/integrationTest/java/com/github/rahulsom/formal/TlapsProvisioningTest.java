@@ -3,6 +3,7 @@ package com.github.rahulsom.formal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gradle.testkit.runner.TaskOutcome.NO_SOURCE;
 import static org.gradle.testkit.runner.TaskOutcome.SUCCESS;
+import static org.gradle.testkit.runner.TaskOutcome.UP_TO_DATE;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
@@ -37,7 +38,7 @@ class TlapsProvisioningTest {
         assertThat(cached.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
         var reused = cached.build();
         assertThat(reused.getOutput()).contains("Reusing configuration cache.").doesNotContain("Verifying TLAPS");
-        assertThat(reused.task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(reused.task(":tlaps").getOutcome()).isEqualTo(UP_TO_DATE);
 
         var buildFile = project.resolve("build.gradle.kts");
         var build = Files.readString(buildFile);

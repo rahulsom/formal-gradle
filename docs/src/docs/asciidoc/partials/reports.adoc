@@ -4,7 +4,27 @@ Each task writes under `build/reports/allium`, `build/reports/tlaplus`, or `buil
 The additional Allium tasks use `build/reports/alliumAnalyse`, `build/reports/alliumPlan`, and `build/reports/alliumParse` so their results survive runs of the other tasks.
 For example, `src/main/alloy/orders/Orders.als` has a log at `build/reports/alloy/orders/Orders.als/verification.log`.
 Any Alloy solutions and execution receipt sit in the adjacent `results` directory.
-Each run refreshes its task's reports.
+When a verifier runs, it refreshes its task's reports.
+An unchanged verification with intact outputs is `UP-TO-DATE`.
+With `--build-cache`, Gradle can restore the reports and exports of a successful managed run as `FROM-CACHE`.
+Restored logs describe the original run and may include its paths and timings.
+Changes to model files, the verifier distribution, or verifier options cause Gradle to check the new inputs.
+
+Custom launchers run every time. JVM options beyond heap sizing, injected JVM options, and TLC options that may read or write external files also disable reuse.
+For models that access external data, declare that data as additional task inputs or force execution with `--rerun-tasks`.
+
+Independent configurations using the managed TLC launcher run concurrently in Gradle's worker pool.
+Use `./gradlew tlc --max-workers=2` to limit concurrent processes, or set `--max-workers=1` to run them one at a time.
+TLC's `-workers` option controls threads within each process.
+Runs with custom launchers or options that can share external files run sequentially.
+
+Gradle's rich console shows a status row for each active configuration, with the number of configurations completed out of the batch total.
+During standard breadth-first checking, the launcher samples TLC's local counters every two seconds.
+For example, `7,643/8,388 queued` means 7,643 states are waiting in the queue out of 8,388 distinct states discovered for that configuration.
+The total reachable state count is unknown while TLC explores the model.
+After exploration, the row shows when TLC is checking liveness on the complete state space.
+Tool-mode runs and verifiers without compatible counters use TLC's standard progress messages.
+Use `--console=plain --info` to see updates in plain logs.
 
 An unexpected nonzero verifier exit fails the task and prints the path to the corresponding log.
 Built-in TLC accepts exit code 12 when a `.counterexample.cfg` scenario violates its declared invariant, so that expected counterexample passes verification.

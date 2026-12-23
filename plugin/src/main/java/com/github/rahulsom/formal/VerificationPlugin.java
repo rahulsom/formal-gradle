@@ -160,7 +160,6 @@ abstract class VerificationPlugin implements Plugin<Project> {
             task.getToolVersion().set(taskTool.map(ToolArtifact::version));
             task.getReportDirectory()
                     .convention(project.getLayout().getBuildDirectory().dir("reports/" + name));
-            task.getOutputs().upToDateWhen(ignored -> false);
         };
         var verify = project.getTasks().register(taskName, VerificationTask.class, configureVerifier);
         configureAutomaticExports(project, extension, verify.flatMap(VerificationTask::getCommandLine));

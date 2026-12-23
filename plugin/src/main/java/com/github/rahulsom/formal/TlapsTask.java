@@ -1,6 +1,7 @@
 package com.github.rahulsom.formal;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import org.gradle.api.file.FileTree;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
@@ -29,13 +31,25 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.process.ExecOperations;
-import org.gradle.work.DisableCachingByDefault;
 
 /** Runs a provisioned or local TLA+ Proof Manager on selected TLA+ modules. */
-@DisableCachingByDefault(because = "Proof checking runs an external tool")
+@CacheableTask
 public abstract class TlapsTask extends DefaultTask {
     /** Creates the Gradle proof checking task. */
-    public TlapsTask() {}
+    public TlapsTask() {
+        getOutputs()
+                .upToDateWhen(task -> ((TlapsTask) task).getCommandLine().get().isEmpty());
+        getOutputs()
+                .doNotCacheIf(
+                        "A custom TLAPS launcher can change independently of its command line",
+                        task -> !((TlapsTask) task).getCommandLine().get().isEmpty());
+    }
+
+    /** {@return the platform running the managed proof checker} */
+    @Input
+    public List<String> getVerifierRuntime() {
+        return VerifierProcess.runtimeIdentity();
+    }
 
     /** {@return the TLA+ source root used for source-relative report paths} */
     @Internal
@@ -104,6 +118,30 @@ public abstract class TlapsTask extends DefaultTask {
     @Inject
     protected abstract ArchiveOperations getArchiveOperations();
 
+    private boolean canReuseExistingOutputs() {
+        if (!getCommandLine().get().isEmpty()) return false;
+        var source = getSourceDirectory().get().getAsFile();
+        try {
+            validateOutputPath(
+                    source.toPath(),
+                    source.getCanonicalFile().toPath(),
+                    getReportDirectory().get().getAsFile().toPath());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return true;
+    }
+
+    private static void validateOutputPath(Path sourcePath, Path sources, Path reports) throws IOException {
+        if (Files.isSymbolicLink(reports)) {
+            throw new GradleException("reportDirectory must not be a symbolic link");
+        }
+        var canonicalReports = reports.toFile().getCanonicalFile().toPath();
+        if (passesThroughDirectory(sourcePath, canonicalReports) || passesThroughDirectory(reports, sources)) {
+            throw new GradleException("sourceDirectory and reportDirectory must not overlap");
+        }
+    }
+
     private static boolean passesThroughDirectory(Path path, Path directory) throws IOException {
         // Cleanup can remove an ancestor symlink even when its target is outside the other root.
         for (var current = path.toAbsolutePath(); current != null; current = current.getParent()) {
@@ -123,13 +161,7 @@ public abstract class TlapsTask extends DefaultTask {
         var sources = sourcePath.toFile().getCanonicalFile().toPath();
         var reportFile = getReportDirectory().get().getAsFile();
         var reports = reportFile.toPath();
-        if (Files.isSymbolicLink(reports)) {
-            throw new GradleException("reportDirectory must not be a symbolic link");
-        }
-        var canonicalReports = reportFile.getCanonicalFile().toPath();
-        if (passesThroughDirectory(sourcePath, canonicalReports) || passesThroughDirectory(reports, sources)) {
-            throw new GradleException("sourceDirectory and reportDirectory must not overlap");
-        }
+        validateOutputPath(sourcePath, sources, reports);
         var modules = new ArrayList<Path>();
         for (var module : getModules().getFiles().stream().sorted().toList()) {
             var path = module.getCanonicalFile().toPath();
