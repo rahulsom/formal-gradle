@@ -30,6 +30,7 @@ import org.gradle.api.logging.Logger;
 
 record TlapsDistribution(String classifier) {
     static final String VERSION = "1.6.0-pre";
+    static final String LEGACY_TAG = "202210041448";
     static final String DEFAULT_DOWNLOAD_BASE_URL = "https://github.com/tlaplus/tlapm/releases/download";
     static final String GITHUB_TOKEN_ENV = "FORMAL_TLAPS_GITHUB_TOKEN";
     private static final String RECEIPT = ".verified-sha256";
@@ -57,10 +58,29 @@ record TlapsDistribution(String classifier) {
 
     String dependencyNotation(String version) {
         validateVersion(version);
+        if (isLegacy(version)) {
+            requireLegacyPlatform();
+            return "org.tlaplus:tlapm:" + LEGACY_TAG + ":" + classifier + "-inst@bin";
+        }
         return "org.tlaplus:tlapm:" + version + ":" + classifier + "@tar.gz";
     }
 
+    static boolean isLegacy(String version) {
+        return version.equals("1.5.0") || version.equals(LEGACY_TAG);
+    }
+
+    private void requireLegacyPlatform() {
+        if (!classifier.equals("x86_64-linux-gnu")) {
+            throw new GradleException("TLAPS 1.5.0 provisioning supports Linux x86-64 only. "
+                    + "Configure tlaplus.tlapsCommandLine for a compatible local installation.");
+        }
+    }
+
     private String fileName(String version) {
+        if (isLegacy(version)) {
+            requireLegacyPlatform();
+            return "tlaps-1.5.0-" + classifier + "-inst.bin";
+        }
         return "tlapm-" + version + "-" + classifier + ".tar.gz";
     }
 
@@ -76,7 +96,7 @@ record TlapsDistribution(String classifier) {
             throw new GradleException("tlaplus.tlapsDownloadBaseUrl must be an absolute HTTPS or file repository URL "
                     + "without credentials, a query, or a fragment.");
         }
-        return base.resolve(version + "/" + fileName(version));
+        return base.resolve((isLegacy(version) ? LEGACY_TAG : version) + "/" + fileName(version));
     }
 
     private static void validateVersion(String version) {
@@ -99,6 +119,12 @@ record TlapsDistribution(String classifier) {
             throws IOException {
         var url = downloadUri(baseUrl, version);
         var actual = checksum(archive);
+        if (expectedChecksum == null
+                && isLegacy(version)
+                && url.equals(downloadUri(DEFAULT_DOWNLOAD_BASE_URL, version))) {
+            // GitHub does not publish digests for these older release assets.
+            expectedChecksum = "ebb7a3f271bdb564f74cb0a2767ef7b9ff7045621a9be7c50d363a03c2e6f08a";
+        }
         if (expectedChecksum != null && !actual.equals(validateChecksum(expectedChecksum))) {
             throw new IOException("SHA-256 mismatch for " + url + ": expected " + expectedChecksum + ", got " + actual);
         }
@@ -122,14 +148,20 @@ record TlapsDistribution(String classifier) {
         Files.createDirectories(installation.getParent());
         var staged = Files.createTempDirectory(installation.getParent(), "install-");
         try {
-            files.copy(copy -> copy.from(archives.tarTree(archive.toFile())).into(staged));
+            if (isLegacy(version)) {
+                LegacyTlaps.extract(archive, staged.resolve("tlapm"), archives, files);
+            } else {
+                files.copy(copy -> copy.from(archives.tarTree(archive.toFile())).into(staged));
+            }
             // tlapm finds both its standard modules and native backends relative to itself.
+            var library = isLegacy(version) ? "lib/tlaps/" : "lib/tlapm/";
+            var backends = isLegacy(version) ? library + "bin/" : library + "backends/bin/";
             for (var required : List.of(
                     "bin/tlapm",
-                    "lib/tlapm/stdlib/TLAPS.tla",
-                    "lib/tlapm/backends/bin/z3",
-                    "lib/tlapm/backends/bin/ls4",
-                    "lib/tlapm/backends/bin/ptl_to_trp")) {
+                    library + (isLegacy(version) ? "TLAPS.tla" : "stdlib/TLAPS.tla"),
+                    backends + "z3",
+                    backends + "ls4",
+                    backends + "ptl_to_trp")) {
                 if (!Files.isRegularFile(staged.resolve("tlapm").resolve(required), LinkOption.NOFOLLOW_LINKS)) {
                     throw new IOException("Incomplete TLAPS distribution: missing " + required);
                 }

@@ -13,6 +13,26 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class TlapsDistributionTest {
     @ParameterizedTest
+    @ValueSource(strings = {"1.5.0", "202210041448"})
+    void selectsTheLegacyLinuxInstaller(String version) {
+        var distribution = TlapsDistribution.forPlatform("Linux", "amd64");
+        assertThat(distribution.dependencyNotation(version))
+                .isEqualTo("org.tlaplus:tlapm:202210041448:x86_64-linux-gnu-inst@bin");
+        assertThat(distribution.downloadUri("https://mirror.example/tlaps", version))
+                .isEqualTo(
+                        URI.create("https://mirror.example/tlaps/202210041448/tlaps-1.5.0-x86_64-linux-gnu-inst.bin"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Mac OS X,arm64", "Linux,aarch64"})
+    void rejectsLegacyProvisioningWithoutACompatibleAsset(String os, String architecture) {
+        assertThat(catchThrowable(
+                        () -> TlapsDistribution.forPlatform(os, architecture).dependencyNotation("1.5.0")))
+                .isInstanceOf(GradleException.class)
+                .hasMessageContaining("Linux x86-64 only");
+    }
+
+    @ParameterizedTest
     @CsvSource({
         "Mac OS X, arm64, arm64-darwin",
         "Mac OS X, aarch64, arm64-darwin",

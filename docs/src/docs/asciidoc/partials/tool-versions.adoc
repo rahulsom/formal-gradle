@@ -11,3 +11,8 @@ Each configuration expects one distribution.
 ----
 include::{examples-dir}/tool-versions.gradle.kts[tag=tool-versions]
 ----
+
+Set `tlaplus.tlapsVersion` to select the default TLAPS distribution and its proof-checking protocol.
+It defaults to `"1.6.0-pre"`; `"1.5.0"` selects the legacy Linux x86-64 installer.
+An explicit `tlapsTool(tlaplus.tlapsDistribution("1.5.0"))` dependency also selects the legacy protocol.
+When using `tlapsCommandLine` with a local 1.5.0 installation, set `tlapsVersion` explicitly because no distribution dependency is resolved.

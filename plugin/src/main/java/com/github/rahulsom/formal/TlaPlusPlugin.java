@@ -35,7 +35,8 @@ public class TlaPlusPlugin extends VerificationPlugin {
         distribution.setCanBeConsumed(false);
         distribution.setTransitive(false);
         distribution.defaultDependencies(dependencies -> dependencies.add(project.getDependencies()
-                .create(TlapsDistribution.forHost().dependencyNotation(TlapsDistribution.VERSION))));
+                .create(TlapsDistribution.forHost()
+                        .dependencyNotation(extension.getTlapsVersion().get()))));
         var resolved = distribution
                 .getIncoming()
                 .getArtifacts()
@@ -74,7 +75,7 @@ public class TlaPlusPlugin extends VerificationPlugin {
                     .zip(needsTool, (command, needed) -> command.isEmpty() && needed)
                     .flatMap(needed -> needed ? resolved : noTool);
             task.getToolFile().fileProvider(selected.map(ProofDistribution::file));
-            task.getToolVersion().set(selected.map(ProofDistribution::version));
+            task.getToolVersion().set(selected.map(ProofDistribution::version).orElse(extension.getTlapsVersion()));
             task.getDownloadBaseUrl().set(extension.getTlapsDownloadBaseUrl());
             task.getToolSha256().set(extension.getTlapsToolSha256());
             task.getOffline().set(offline);
@@ -100,8 +101,10 @@ public class TlaPlusPlugin extends VerificationPlugin {
             content.forRepository(() -> project.getRepositories().ivy(repository -> {
                 repository.setName("tlapsReleases");
                 repository.setUrl(URI.create(url));
-                repository.patternLayout(
-                        pattern -> pattern.artifact("[revision]/[artifact]-[revision]-[classifier].[ext]"));
+                repository.patternLayout(pattern -> {
+                    pattern.artifact("[revision]/[artifact]-[revision]-[classifier].[ext]");
+                    pattern.artifact("[revision]/tlaps-1.5.0-[classifier].[ext]");
+                });
                 repository.metadataSources(IvyArtifactRepository.MetadataSources::artifact);
             }));
             content.filter(filter -> filter.includeModule("org.tlaplus", "tlapm"));

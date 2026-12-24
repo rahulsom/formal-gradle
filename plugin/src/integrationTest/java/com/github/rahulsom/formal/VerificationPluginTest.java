@@ -966,6 +966,45 @@ class VerificationPluginTest {
         assertOutcome(result, ":test", SUCCESS);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"PROVED", "OMITTED", "MISSING", "FAILED", "NO_RESULT"})
+    void checksLegacyProofsWithoutWritingIntoTheSourceTree(String outcome) throws IOException {
+        var sources = Files.createDirectories(project.resolve("proof sources/nested"));
+        Files.writeString(sources.resolve("Proof.tla"), outcome);
+        Files.writeString(sources.resolve("Helper.tla"), "helper");
+        if (outcome.equals("PROVED")) Files.writeString(sources.resolve("OtherProof.tla"), "PROVED");
+        var external = Files.createDirectories(project.resolve("external"));
+        Files.writeString(external.resolve("External.tla"), "external");
+        fixture("LegacyTlapsProcess.java", "tools/LegacyTlapsProcess.java");
+        Files.writeString(project.resolve("build.gradle.kts"), """
+
+                tlaplus {
+                    sourceDirectory.set(layout.projectDirectory.dir("proof sources"))
+                    tlapsVersion.set("1.5.0")
+                    tlapsIncludes.set(listOf("**/*Proof.tla"))
+                    val executable = java.io.File(System.getProperty("java.home"), "bin/java").toPath()
+                    val original = layout.projectDirectory.dir("proof sources/nested").asFile.toPath()
+                    val java = if (original.root == executable.root) original.relativize(executable).toString() else executable.toString()
+                    tlapsCommandLine.set(listOf(java, layout.projectDirectory.file("tools/LegacyTlapsProcess.java").asFile.absolutePath, "-I", "../../external", "-I", "+examples"))
+                }
+                """, StandardOpenOption.APPEND);
+        var check = runner("tlaps", "--offline", "--configuration-cache");
+        var result = outcome.equals("PROVED") ? check.build() : check.buildAndFail();
+        assertOutcome(result, ":tlaps", outcome.equals("PROVED") ? SUCCESS : FAILED);
+        assertThat(sources.resolve(".tlacache")).doesNotExist();
+        assertThat(report("tlaps/sources/nested/.tlacache/Proof.tlaps")).isDirectory();
+        if (outcome.equals("PROVED")) {
+            assertReportContains("tlaps/modules/nested/Proof.tla", "All 1 obligation proved.");
+            assertReportContains("tlaps/modules/nested/OtherProof.tla", "All 1 obligation proved.");
+            try (var staged = Files.walk(report("tlaps"))) {
+                assertThat(staged.filter(path -> path.getFileName().toString().equals("Helper.tla"))
+                                .count())
+                        .isEqualTo(1);
+            }
+            assertOutputContains(check.build(), "Reusing configuration cache");
+        }
+    }
+
     @Test
     void runsTlapsDirectlyAndOptsIntoCheckWithConfigurationCache() throws IOException {
         var models = Files.createDirectories(project.resolve("proof sources/nested"));

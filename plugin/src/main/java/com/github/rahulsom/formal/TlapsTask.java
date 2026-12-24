@@ -224,10 +224,17 @@ public abstract class TlapsTask extends DefaultTask {
             throw new GradleException("tlapsCommandLine must start with the TLAPS executable");
         }
         getFileSystemOperations().delete(spec -> spec.delete(reports));
+        var legacy = TlapsDistribution.isLegacy(getToolVersion().getOrElse(TlapsDistribution.VERSION));
+        var proofSources = legacy ? reports.resolve("sources") : sources;
+        var moduleReports = legacy ? reports.resolve("modules") : reports;
+        if (legacy) {
+            getFileSystemOperations()
+                    .copy(copy -> copy.from(sources).include("**/*.tla").into(proofSources));
+        }
         int failures = 0;
         for (var path : modules) {
             var relative = sources.relativize(path);
-            var report = reports.resolve(relative);
+            var report = moduleReports.resolve(relative);
             var log = report.resolve("verification.log");
             Files.createDirectories(report);
             var command = new ArrayList<>(launcher);
@@ -237,7 +244,16 @@ public abstract class TlapsTask extends DefaultTask {
             command.add(path.toString());
             int status;
             try {
-                status = VerifierProcess.execute(getExecOperations(), command, path.getParent(), log);
+                if (legacy) {
+                    status = LegacyTlaps.prove(
+                            LegacyTlaps.resolveLauncher(launcher, path.getParent(), sources, proofSources),
+                            proofSources.resolve(relative),
+                            report,
+                            getExecOperations(),
+                            log);
+                } else {
+                    status = VerifierProcess.execute(getExecOperations(), command, path.getParent(), log);
+                }
             } catch (GradleException failure) {
                 throw new GradleException(
                         "Could not launch TLAPS. Configure tlapsCommandLine to use a local TLAPS installation.",
