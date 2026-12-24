@@ -70,6 +70,9 @@ class VerificationPluginTest {
         Files.copy(checkout.resolve("plugin/build.gradle.kts"), pluginBuild.resolve("build.gradle.kts"));
         Files.copy(checkout.resolve("docs/build.gradle.kts"), docsBuild.resolve("build.gradle.kts"));
         Files.copy(checkout.resolve("build.gradle.kts"), includedBuild.resolve("build.gradle.kts"));
+        var catalog = includedBuild.resolve("gradle/libs.versions.toml");
+        Files.createDirectories(catalog.getParent());
+        Files.copy(checkout.resolve("gradle/libs.versions.toml"), catalog);
         Files.copy(checkout.resolve(".editorconfig"), includedBuild.resolve(".editorconfig"));
         var formattingConfig = includedBuild.resolve("config/spotless/xml.prefs");
         Files.createDirectories(formattingConfig.getParent());

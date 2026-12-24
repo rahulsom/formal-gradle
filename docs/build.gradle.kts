@@ -1,20 +1,20 @@
 plugins {
     base
-    id("org.asciidoctor.jvm.convert.classic") version "5.2.0"
+    alias(libs.plugins.asciidoctor)
 }
 
 repositories {
     mavenCentral()
 }
 
-val highlightJsVersion = "11.11.1"
+val highlightJsVersion = libs.versions.highlightjs.get()
 val highlightJs = configurations.create("highlightJs") {
     isCanBeConsumed = false
     isTransitive = false
 }
 
 dependencies {
-    add(highlightJs.name, "org.webjars.npm:highlightjs__cdn-assets:$highlightJsVersion")
+    add(highlightJs.name, libs.highlightjs)
 }
 
 val prepareHighlightJs = tasks.register<Sync>("prepareHighlightJs") {

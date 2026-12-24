@@ -1,8 +1,8 @@
 import org.gradle.plugin.compatibility.compatibility
 
 plugins {
-    id("org.gradle.plugin-compatibility") version "1.1.0"
-    id("com.gradle.plugin-publish") version "2.2.1"
+    alias(libs.plugins.plugin.compatibility)
+    alias(libs.plugins.plugin.publish)
 }
 
 group = "io.github.rahulsom.formal"
@@ -15,18 +15,18 @@ repositories {
 
 dependencies {
     implementation(project(":formal-verification-support"))
-    implementation("com.palantir.javapoet:javapoet:0.24.0")
-    compileOnly("org.alloytools:org.alloytools.alloy.dist:6.2.0")
-    testImplementation("org.alloytools:org.alloytools.alloy.dist:6.2.0")
+    implementation(libs.javapoet)
+    compileOnly(libs.alloy)
+    testImplementation(libs.alloy)
 }
 
 testing {
     suites {
         withType<JvmTestSuite>().configureEach {
-            useJUnitJupiter("6.1.3")
+            useJUnitJupiter(libs.versions.junit.jupiter.get())
             dependencies {
-                compileOnly("org.jetbrains:annotations:26.1.0")
-                implementation("org.assertj:assertj-core:3.27.7")
+                compileOnly(libs.annotations)
+                implementation(libs.assertj)
             }
         }
 
@@ -56,6 +56,7 @@ testing {
                     inputs.files(
                         checkout.file("settings.gradle.kts"),
                         checkout.file("build.gradle.kts"),
+                        checkout.file("gradle/libs.versions.toml"),
                         checkout.file(".editorconfig"),
                         checkout.file("formal-verification-support/build.gradle.kts"),
                         checkout.file("config/spotless/xml.prefs"),
