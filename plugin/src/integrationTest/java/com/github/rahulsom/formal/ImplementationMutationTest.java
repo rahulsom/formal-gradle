@@ -23,6 +23,7 @@ class ImplementationMutationTest {
         for (var file : List.of(
                 "settings.gradle.kts",
                 "build.gradle.kts",
+                "gradle/libs.versions.toml",
                 ".editorconfig",
                 "plugin/build.gradle.kts",
                 "formal-verification-support/build.gradle.kts",

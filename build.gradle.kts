@@ -24,10 +24,10 @@ buildscript {
 
 plugins {
     base
-    id("com.github.rahulsom.waena.root") version "0.29.0" apply false
-    id("com.github.rahulsom.waena.published") version "0.29.0" apply false
-    id("com.diffplug.spotless") version "8.12.0"
-    id("org.gradle.test-retry") version "1.6.6" apply false
+    alias(libs.plugins.waena.root) apply false
+    alias(libs.plugins.waena.published) apply false
+    alias(libs.plugins.spotless)
+    alias(libs.plugins.test.retry) apply false
 }
 
 // Waena needs Gradle 9's Groovy runtime; JReleaser still uses APIs removed in Gradle 10.
@@ -36,7 +36,7 @@ val supportsWaena = GradleVersion.current().baseVersion.let {
 }
 extra.set("supportsWaena", supportsWaena)
 if (supportsWaena) {
-    apply(plugin = "com.github.rahulsom.waena.root")
+    apply(plugin = libs.plugins.waena.root.get().pluginId)
 }
 
 allprojects {
@@ -55,7 +55,7 @@ val ciTestRetries = providers.environmentVariable("CI")
 
 subprojects {
     plugins.withId("java") {
-        apply(plugin = "org.gradle.test-retry")
+        apply(plugin = libs.plugins.test.retry.get().pluginId)
         tasks.withType<Test>().configureEach {
             extensions.configure<TestRetryTaskExtension> {
                 maxRetries.set(ciTestRetries)

@@ -1,11 +1,11 @@
 plugins {
     id("java-library")
     `maven-publish`
-    id("com.github.rahulsom.waena.published") apply false
+    alias(libs.plugins.waena.published) apply false
 }
 
 if (rootProject.extra["supportsWaena"] as Boolean) {
-    apply(plugin = "com.github.rahulsom.waena.published")
+    apply(plugin = libs.plugins.waena.published.get().pluginId)
 } else {
     // Keep local publications available when Waena's release tooling is incompatible.
     publishing.publications.register<MavenPublication>("nebula") {
@@ -27,15 +27,15 @@ java {
 }
 
 dependencies {
-    implementation("com.fasterxml.jackson.core:jackson-core:2.23.1")
+    implementation(libs.jackson.core)
 }
 
 testing {
     suites {
         named<JvmTestSuite>("test") {
-            useJUnitJupiter("6.1.3")
+            useJUnitJupiter(libs.versions.junit.jupiter.get())
             dependencies {
-                implementation("org.assertj:assertj-core:3.27.7")
+                implementation(libs.assertj)
             }
         }
     }
