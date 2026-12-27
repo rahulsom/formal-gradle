@@ -20,6 +20,10 @@ Explicit package and export settings remain available.
 Allium exposes `alliumCheck`, `alliumAnalyse`, `alliumPlan`, and `alliumParse` tasks.
 Only `alliumCheck` participates in Gradle's `check` lifecycle; the other commands run independently and preserve each other's reports.
 
+The TLA+ plugin also provides optional `tlaps`, `quint`, and `apalache` tasks with managed distributions and local launcher overrides.
+Enable them during `check` with `tlapsEnabled`, `quintEnabled`, and `apalacheEnabled`.
+See the https://rahulsom.github.io/formal-gradle/#quint-apalache[Quint and Apalache guide] for configuration.
+
 == Development Setup
 
 Use JDK 17 or newer and the Gradle wrapper.

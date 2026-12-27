@@ -12,7 +12,7 @@ import org.gradle.api.provider.Provider;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 /**
- * Registers TLC model checking and optional TLAPS proof checking under the {@code tlaplus} extension.
+ * Registers TLC and optional TLAPS, Quint, and Apalache verification under the {@code tlaplus} extension.
  */
 public class TlaPlusPlugin extends VerificationPlugin {
     /** Creates the plugin for TLA+ model checking and proof checking. */
@@ -24,6 +24,7 @@ public class TlaPlusPlugin extends VerificationPlugin {
     public void apply(Project project) {
         super.apply(project);
         var extension = project.getExtensions().getByType(TlaPlusExtension.class);
+        TlaTools.register(project, extension);
         extension
                 .getTlapsDownloadBaseUrl()
                 .convention(project.getProviders()

@@ -6,6 +6,8 @@
 
 |Allium | `src/main/allium/**/*.allium` | `alliumCheck`, `alliumAnalyse`, `alliumPlan`, `alliumParse` | Allium 3.10.0
 |TLA+ | `src/main/tlaplus/**/*.cfg` and sibling `.tla` modules | `tlc` | TLC 1.7.4
+|Quint tests | `src/main/tlaplus/**/*.qnt` | `quint` | Quint 0.35.1
+|TLA+ symbolic checking | `src/main/tlaplus/**/*.tla` | `apalache` | Apalache 0.63.0
 |TLA+ proofs | `src/main/tlaplus/**/*.tla` | `tlaps` | TLAPS 1.6.0-pre
 |Alloy | `src/main/alloy/**/*.als` | `alloyCheck` | Alloy 6.2.0
 |===

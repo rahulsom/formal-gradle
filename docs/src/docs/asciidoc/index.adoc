@@ -55,6 +55,8 @@ include::partials/use-allium-mirror.adoc[]
 
 include::partials/local-launchers.adoc[]
 
+include::partials/quint-apalache.adoc[]
+
 include::partials/inspect-failures.adoc[]
 
 include::partials/generated-bindings.adoc[]
@@ -78,6 +80,8 @@ Look up defaults, contracts, supported syntax, and APIs.
 include::partials/sources-and-tasks.adoc[]
 
 include::partials/configuration-reference.adoc[]
+
+include::partials/quint-apalache-reference.adoc[]
 
 include::partials/reports.adoc[]
 

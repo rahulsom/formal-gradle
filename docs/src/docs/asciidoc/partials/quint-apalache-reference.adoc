@@ -1,0 +1,76 @@
+[[quint-apalache-reference]]
+
+=== Quint and Apalache reference
+
+The `tlaplus` extension exposes the following independent settings.
+The shared `sourceDirectory` defaults to `src/main/tlaplus`.
+Shared TLC options such as `arguments`, `commandLine`, `includes`, and `exportStates` do not configure these tasks.
+
+[cols="2,2,2",options="header"]
+|===
+|Setting |Quint |Apalache
+|Task |`quint` |`apalache`
+|Lifecycle opt-in |`quintEnabled = false` |`apalacheEnabled = false`
+|Release |`quintVersion = "0.35.1"` |`apalacheVersion = "0.63.0"`
+|Includes |`quintIncludes = ["**/*.qnt"]` |`apalacheIncludes = ["**/*.tla"]`
+|Excludes |`quintExcludes = []` |`apalacheExcludes = []`
+|Local launcher prefix |`quintCommandLine = []` |`apalacheCommandLine = []`
+|Subcommand and options |`quintArguments = ["test", "--seed=1", "--backend=typescript"]` |`apalacheArguments = ["check", "--length=10"]`
+|Distribution configuration |`quintTool` |`apalacheTool`
+|Java launcher |Not used |`apalacheJavaLauncher`: Java 21 toolchain
+|Distribution checksum override |`quintToolSha256` |`apalacheToolSha256`
+|Checksum repository URL |`quintDownloadBaseUrl` |`apalacheDownloadBaseUrl`
+|Reports |`build/reports/quint/<module>.qnt/verification.log` |`build/reports/apalache/<module>.tla/verification.log`
+|===
+
+Quint's default uses reproducible native tests with the bundled TypeScript evaluator and does not require Node.js or npm.
+Set `quintArguments` to another Quint subcommand, such as `typecheck` or `verify`, when needed.
+Commands that use an external backend require that backend's own runtime and configuration.
+Apalache checks executions up to the requested length; a successful bounded check is not a proof for all executions.
+Set `apalacheArguments` to select invariants, a TLC configuration file, or another Apalache subcommand.
+Paths in user-supplied options are relative to each module's directory unless absolute.
+The plugin appends Apalache's `--out-dir=<module-report-directory>` option, followed by the absolute module path.
+Quint receives its configured subcommand and options followed by the absolute module path.
+
+The plugin obtains SHA-256 digests for the exact distribution asset from GitHub release metadata.
+Set `quintVersion` or `apalacheVersion` to select another release without updating checksums in the plugin.
+Set `quintToolSha256` or `apalacheToolSha256` to pin a digest explicitly or to use a release without published digest metadata.
+Set `FORMAL_QUINT_GITHUB_TOKEN` or `FORMAL_APALACHE_GITHUB_TOKEN` to authenticate GitHub metadata requests.
+These credentials are removed from verifier subprocess environments.
+An explicit dependency such as `apalacheTool(tlaplus.apalacheDistribution("0.63.0"))` also selects the resolved version.
+File dependencies use the extension's version setting.
+
+Register upstream repositories with `quintRepository()` and `apalacheRepository()`.
+Pass an HTTPS or `file:` base URL to either helper to use a mirror; the helper also sets the corresponding checksum lookup URL.
+Mirrors must serve an `X-Checksum-Sha256` response header or a `.sha256` sidecar next to each artifact, unless an explicit checksum is configured.
+For settings-owned repositories, set `quintDownloadBaseUrl` or `apalacheDownloadBaseUrl`, or the corresponding `formal.quint.downloadBaseUrl` or `formal.apalache.downloadBaseUrl` Gradle property.
+These URL properties configure checksum lookup without registering repositories.
+Repositories are exclusive to `org.quint:quint` and `org.apalache:apalache`, respectively.
+For settings-owned Ivy repositories, preserve these artifact patterns:
+
+* Quint: `v[revision]/quint-[classifier]`, adding `.exe` on Windows.
+* Apalache: `v[revision]/apalache-[revision].[ext]`.
+
+Quint classifiers are `linux-amd64`, `linux-arm64`, `macos-amd64`, `macos-arm64`, and `pc-amd64`.
+Unix Quint artifacts use the Gradle dependency extension `bin` even though their upstream filenames have no extension.
+Apalache uses a platform-independent ZIP and runs its bundled JAR with a Java 21 toolchain, independently of the Java version running Gradle.
+Have a JDK 21 installation available to Gradle's toolchain discovery, or configure a toolchain download repository in settings.
+Override `apalacheJavaLauncher` with `javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }` to select another compatible runtime.
+Local `apalacheCommandLine` launchers bypass toolchain resolution.
+Apalache 0.63.0 requires Java 21 or newer; bundled solver availability depends on the host platform.
+
+Selected modules run sequentially from their containing directories.
+Nonzero exits fail the task after remaining modules have run, and each module's combined standard output and error are preserved.
+Apalache also writes its native diagnostics and counterexamples under its module report directory.
+Empty selections skip execution and distribution resolution.
+Reports are replaced on each execution, while reports from other tasks are preserved.
+The source, report, and managed tool directories must not overlap.
+
+These tasks run on every invocation and do not use Gradle's build cache because local launchers, external imports, solver configuration, and environment settings may affect their results.
+They support Gradle's configuration cache.
+Managed launchers are rebuilt under `build/tools/<tool>` from checksum-verified artifacts each time they execute, so damaged installations are repaired without trusting previous extracted files.
+After a successful verification, a receipt records the repository asset URL and the archive's SHA-256 digest.
+A matching receipt permits offline verification and repair from Gradle's cached distribution.
+Missing or mismatched receipts require an online lookup, a file mirror, or an explicit checksum; `--offline` never performs network checksum lookup.
+Receipts detect accidental damage rather than protecting against an actor who can replace both the receipt and archive.
+Quint and Apalache do not generate the TLC state exports or Java conformance bindings.
