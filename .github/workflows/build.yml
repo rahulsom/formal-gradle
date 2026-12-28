@@ -70,6 +70,7 @@ jobs:
           FORMAL_TLAPS_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_QUINT_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_APALACHE_GITHUB_TOKEN: ${{ github.token }}
+          FORMAL_OPENJML_GITHUB_TOKEN: ${{ github.token }}
         run: ./gradlew build --build-cache -PintegrationTestParallelism=2 --stacktrace
 
       - name: Check Java and Gradle compatibility
@@ -80,6 +81,7 @@ jobs:
           FORMAL_TLAPS_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_QUINT_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_APALACHE_GITHUB_TOKEN: ${{ github.token }}
+          FORMAL_OPENJML_GITHUB_TOKEN: ${{ github.token }}
         run: >-
           ${{ matrix.gradle == 'wrapper' && './gradlew' || 'gradle' }}
           :plugin:build :formal-verification-support:build
@@ -102,6 +104,31 @@ jobs:
         uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: docs/build/docs/asciidoc
+
+  openjml-macos:
+    name: OpenJML on macOS
+    runs-on: macos-15-intel
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: zulu
+          java-version: "17"
+
+      - name: Set up Gradle and validate the wrapper
+        uses: gradle/actions/setup-gradle@v6.5.0
+        with:
+          validate-wrappers: true
+
+      - name: Verify the managed OpenJML installation and native tools
+        env:
+          FORMAL_OPENJML_GITHUB_TOKEN: ${{ github.token }}
+        run: ./gradlew :plugin:integrationTest --tests '*OpenJmlIntegrationTest' --max-workers=3 --stacktrace
 
   legacy-tlaps:
     name: TLAPS 1.5.0 on Ubuntu 22.04
@@ -129,13 +156,14 @@ jobs:
   build-result:
     name: Build result
     runs-on: ubuntu-latest
-    needs: [build, legacy-tlaps]
+    needs: [build, legacy-tlaps, openjml-macos]
     if: ${{ always() }}
     steps:
       - name: Check build matrix result
         env:
           BUILD_RESULT: ${{ needs.build.result }}
           LEGACY_TLAPS_RESULT: ${{ needs.legacy-tlaps.result }}
+          OPENJML_MACOS_RESULT: ${{ needs.openjml-macos.result }}
         run: |
           if [[ "$BUILD_RESULT" != success ]]; then
             echo "::error::Build matrix finished with status $BUILD_RESULT"
@@ -143,6 +171,10 @@ jobs:
           fi
           if [[ "$LEGACY_TLAPS_RESULT" != success ]]; then
             echo "::error::Legacy TLAPS check finished with status $LEGACY_TLAPS_RESULT"
+            exit 1
+          fi
+          if [[ "$OPENJML_MACOS_RESULT" != success ]]; then
+            echo "::error::OpenJML macOS check finished with status $OPENJML_MACOS_RESULT"
             exit 1
           fi
 

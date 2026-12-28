@@ -1,11 +1,13 @@
 # Formal Gradle
 
-> Gradle plugins for verifying Allium, TLA+, and Alloy specifications, with a Java library for replaying exported model states in conformance tests.
+> Gradle plugins for verifying Allium, TLA+, Alloy, and OpenJML specifications, with a Java library for replaying exported model states in conformance tests.
 
-Apply the verifier plugins you need and explicitly configure their tool repositories.
+Apply the verifier plugins you need.
+Configure tool repositories for model verifiers; OpenJML downloads and caches its complete JDK and solvers automatically.
 Each verifier is wired into Gradle's `check` task and skips execution when no matching specifications exist.
+OpenJML checks contracts in the main Java source set using a managed OpenJML JDK and also supports independent runtime assertion compilation and execution.
 Allium also exposes opt-in alliumAnalyse, alliumPlan, and alliumParse tasks with independent reports.
-Formal checks are bounded by the model domains.
+Model checks are bounded by the model domains.
 Binding schemas default to a valid Java package from the project group, otherwise formal.generated.<language>.
 Java binding consumers enable state exports automatically for eligible built-in models; Allium requires export plans for all selected specifications.
 The user guide is authored in AsciiDoc; its plain-text source and executable Kotlin DSL examples are linked below.
@@ -18,7 +20,7 @@ The user guide is authored in AsciiDoc; its plain-text source and executable Kot
 - When using TLA+, always attempt proofs with TLAPS in addition to TLC model checking.
   Write proof obligations for the model's intended properties, enable tlapsEnabled, and run tlaps.
   If a proof cannot be completed or TLAPS cannot run, report the attempted proof and the specific blocker; do not claim it was proved.
-- Always generate bindings and write and run application conformance tests against exported model states.
+- For Allium, TLA+, and Alloy models, always generate bindings and write and run application conformance tests against exported model states.
   Configure sibling .bindings schemas or bindingPackage and any required export plans, and ensure the tests execute with nonempty model evidence.
   A passing verifier or successful binding generation alone does not complete this workflow.
 - Never describe what tests do in a README.
@@ -27,6 +29,7 @@ The user guide is authored in AsciiDoc; its plain-text source and executable Kot
 ## Documentation
 
 - [Verifier repositories](https://rahulsom.github.io/formal-gradle/#configure-repositories): Artifact mirrors, repository helpers, archive layouts, and checksum lookup.
+- [OpenJML](https://rahulsom.github.io/formal-gradle/#openjml): Managed OpenJML downloads and caching, static checking of Java contracts, RAC compilation, and instrumented application execution.
 - [Tutorials](https://rahulsom.github.io/formal-gradle/#tutorials): Check an Allium specification and its diagnostics, verify a TLA+ counter, check Alloy command expectations, and test Java code using exported states and generated bindings.
 - [How-to guides](https://rahulsom.github.io/formal-gradle/#how-to-guides): Configure plugins, repositories, versions, sources, local launchers, mirrors, bindings, analysis, and state exports.
 - [Reference](https://rahulsom.github.io/formal-gradle/#reference): Configuration defaults, tasks, reports, launcher contracts, Java APIs, binding schemas, expectations, and export plan formats.
@@ -50,6 +53,7 @@ The user guide is authored in AsciiDoc; its plain-text source and executable Kot
 - [Allium analysis](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/allium-analyse.gradle.kts): Run analysis with a local Allium launcher.
 - [Local TLC](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/tlaplus-local.gradle.kts): Run TLC with a local distribution JAR.
 - [Local Alloy](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/alloy-local.gradle.kts): Run Alloy with a local distribution JAR and exclude helper modules.
+- [OpenJML options](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/plugin/src/integrationTest/resources/examples/openjml.gradle.kts): Release selection, shared and task-specific compiler options, and application arguments.
 
 ## Project
 

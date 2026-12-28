@@ -7,7 +7,10 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 import org.gradle.process.ExecOperations;
 
@@ -43,6 +46,17 @@ final class VerifierProcess {
     static int execute(
             ExecOperations operations, List<String> command, Path workingDirectory, Path log, Consumer<String> onLine)
             throws IOException {
+        return execute(operations, command, workingDirectory, log, onLine, List.of());
+    }
+
+    static int execute(
+            ExecOperations operations,
+            List<String> command,
+            Path workingDirectory,
+            Path log,
+            Consumer<String> onLine,
+            List<String> excludedEnvironment)
+            throws IOException {
         try (var output = Files.newOutputStream(log)) {
             // Gradle closes stdout and stderr separately. Keep the shared log open until both finish.
             var sharedLog = new OutputStream() {
@@ -60,16 +74,31 @@ final class VerifierProcess {
                     .exec(spec -> {
                         spec.workingDir(workingDirectory);
                         spec.commandLine(command);
-                        spec.getEnvironment().remove(AlliumDistribution.GITHUB_TOKEN_ENV);
-                        spec.getEnvironment().remove(TlapsDistribution.GITHUB_TOKEN_ENV);
-                        spec.getEnvironment().remove(TlaToolDistribution.QUINT_GITHUB_TOKEN_ENV);
-                        spec.getEnvironment().remove(TlaToolDistribution.APALACHE_GITHUB_TOKEN_ENV);
+                        filterEnvironment(
+                                spec.getEnvironment(),
+                                excludedEnvironment,
+                                System.getProperty("os.name")
+                                        .toLowerCase(Locale.ROOT)
+                                        .startsWith("windows"));
                         spec.setStandardOutput(onLine == null ? sharedLog : new LineObserver(sharedLog, onLine));
                         spec.setErrorOutput(sharedLog);
                         spec.setIgnoreExitValue(true);
                     })
                     .getExitValue();
         }
+    }
+
+    static void filterEnvironment(Map<String, ?> environment, List<String> excluded, boolean windows) {
+        var names = new ArrayList<>(List.of(
+                AlliumDistribution.GITHUB_TOKEN_ENV,
+                TlapsDistribution.GITHUB_TOKEN_ENV,
+                TlaToolDistribution.QUINT_GITHUB_TOKEN_ENV,
+                TlaToolDistribution.APALACHE_GITHUB_TOKEN_ENV,
+                OpenJmlDistribution.GITHUB_TOKEN_ENV));
+        names.addAll(excluded);
+        environment
+                .keySet()
+                .removeIf(key -> windows ? names.stream().anyMatch(key::equalsIgnoreCase) : names.contains(key));
     }
 
     /** Observes bounded lines on stdout while preserving every byte in the shared log. */
