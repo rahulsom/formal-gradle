@@ -4,13 +4,30 @@ import java.util.List;
 import org.gradle.api.Action;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.jvm.toolchain.JavaLauncher;
 
 /** Configures TLA+ verification and optional Java conformance bindings. */
 public abstract class TlaPlusExtension extends VerificationExtension {
     private Action<String> tlapsRepository;
+    private Action<String> quintRepository;
+    private Action<String> apalacheRepository;
 
     /** Creates the TLA+ extension. */
     public TlaPlusExtension() {
+        getQuintDownloadBaseUrl().convention(TlaToolDistribution.QUINT_DOWNLOAD_BASE_URL);
+        getQuintEnabled().convention(false);
+        getQuintVersion().convention("0.35.1");
+        getQuintIncludes().convention(List.of("**/*.qnt"));
+        getQuintExcludes().convention(List.of());
+        getQuintCommandLine().convention(List.of());
+        getQuintArguments().convention(List.of("test", "--seed=1", "--backend=typescript"));
+        getApalacheDownloadBaseUrl().convention(TlaToolDistribution.APALACHE_DOWNLOAD_BASE_URL);
+        getApalacheEnabled().convention(false);
+        getApalacheVersion().convention("0.63.0");
+        getApalacheIncludes().convention(List.of("**/*.tla"));
+        getApalacheExcludes().convention(List.of());
+        getApalacheCommandLine().convention(List.of());
+        getApalacheArguments().convention(List.of("check", "--length=10"));
         getExportCounterexamples().convention(false);
         getTlapsEnabled().convention(false);
         getTlapsVersion().convention(TlapsDistribution.VERSION);
@@ -109,5 +126,110 @@ public abstract class TlaPlusExtension extends VerificationExtension {
      */
     public String tlapsDistribution(String version) {
         return TlapsDistribution.forHost().dependencyNotation(version);
+    }
+
+    /** {@return whether Gradle's check lifecycle runs Quint, defaulting to false} */
+    public abstract Property<Boolean> getQuintEnabled();
+
+    /** {@return the Quint release version, defaulting to 0.35.1} */
+    public abstract Property<String> getQuintVersion();
+
+    /** {@return source-relative Ant-style Quint include patterns} */
+    public abstract ListProperty<String> getQuintIncludes();
+
+    /** {@return source-relative Ant-style Quint exclude patterns} */
+    public abstract ListProperty<String> getQuintExcludes();
+
+    /** {@return a local Quint launcher prefix, or an empty list for automatic provisioning} */
+    public abstract ListProperty<String> getQuintCommandLine();
+
+    /** {@return the Quint subcommand and options preceding the module path} */
+    public abstract ListProperty<String> getQuintArguments();
+
+    /** {@return an optional SHA-256 pin overriding repository checksum lookup} */
+    public abstract Property<String> getQuintToolSha256();
+
+    /** {@return the HTTPS or file base URL for checksum lookup, independent of repository registration} */
+    public abstract Property<String> getQuintDownloadBaseUrl();
+
+    void quintRepository(Action<String> configure) {
+        quintRepository = configure;
+    }
+
+    /** Registers the upstream Quint release repository explicitly. */
+    public void quintRepository() {
+        quintRepository(TlaToolDistribution.QUINT_DOWNLOAD_BASE_URL);
+    }
+
+    /**
+     * Registers an exclusive Quint mirror repository and uses it for checksum lookup.
+     * @param url the HTTPS or file repository base URL
+     */
+    public void quintRepository(String url) {
+        quintRepository.execute(url);
+        getQuintDownloadBaseUrl().set(url);
+    }
+
+    /**
+     * Selects a Quint distribution dependency.
+     * @param version the release version without a leading v
+     * @return the dependency notation for Quint
+     */
+    public String quintDistribution(String version) {
+        return TlaToolDistribution.quint().dependencyNotation(version);
+    }
+
+    /** {@return the Java launcher for managed Apalache, defaulting to a Java 21 toolchain} */
+    public abstract Property<JavaLauncher> getApalacheJavaLauncher();
+
+    /** {@return whether Gradle's check lifecycle runs Apalache, defaulting to false} */
+    public abstract Property<Boolean> getApalacheEnabled();
+
+    /** {@return the Apalache release version, defaulting to 0.63.0} */
+    public abstract Property<String> getApalacheVersion();
+
+    /** {@return source-relative Ant-style Apalache include patterns} */
+    public abstract ListProperty<String> getApalacheIncludes();
+
+    /** {@return source-relative Ant-style Apalache exclude patterns} */
+    public abstract ListProperty<String> getApalacheExcludes();
+
+    /** {@return a local Apalache launcher prefix, or an empty list for automatic provisioning} */
+    public abstract ListProperty<String> getApalacheCommandLine();
+
+    /** {@return the Apalache subcommand and options preceding the module path} */
+    public abstract ListProperty<String> getApalacheArguments();
+
+    /** {@return an optional SHA-256 pin overriding repository checksum lookup} */
+    public abstract Property<String> getApalacheToolSha256();
+
+    /** {@return the HTTPS or file base URL for checksum lookup, independent of repository registration} */
+    public abstract Property<String> getApalacheDownloadBaseUrl();
+
+    void apalacheRepository(Action<String> configure) {
+        apalacheRepository = configure;
+    }
+
+    /** Registers the upstream Apalache release repository explicitly. */
+    public void apalacheRepository() {
+        apalacheRepository(TlaToolDistribution.APALACHE_DOWNLOAD_BASE_URL);
+    }
+
+    /**
+     * Registers an exclusive Apalache mirror repository and uses it for checksum lookup.
+     * @param url the HTTPS or file repository base URL
+     */
+    public void apalacheRepository(String url) {
+        apalacheRepository.execute(url);
+        getApalacheDownloadBaseUrl().set(url);
+    }
+
+    /**
+     * Selects an Apalache distribution dependency.
+     * @param version the release version without a leading v
+     * @return the dependency notation for Apalache
+     */
+    public String apalacheDistribution(String version) {
+        return TlaToolDistribution.apalache().dependencyNotation(version);
     }
 }

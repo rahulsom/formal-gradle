@@ -1,0 +1,23 @@
+[[quint-apalache]]
+
+=== Check Quint and Apalache models
+
+Apply the TLA+ plugin and register the separate tool repositories, just as for TLAPS.
+Quint runs native specification tests; Apalache performs bounded symbolic checking of TLA+ modules.
+Select entry modules so imported helpers are available without being checked independently.
+
+[source,kotlin]
+----
+include::{examples-dir}/quint-apalache.gradle.kts[tag=quint-apalache]
+----
+
+Put Quint modules under `src/main/tlaplus/quint/` and Apalache-compatible TLA+ modules under `src/main/tlaplus/symbolic/` for this example.
+Apalache modules need suitable type annotations and `Init`, `Next`, and `Bounded` operators.
+Run `./gradlew quint` or `./gradlew apalache` directly, or run `./gradlew check` with the corresponding enabled properties set to `true`.
+Both properties default to `false`.
+TLC and TLAPS keep their own source selections; adjust their includes and excludes when sharing the source directory.
+
+Use `quintCommandLine.set(listOf("/path/to/quint"))` or `apalacheCommandLine.set(listOf("/path/to/apalache-mc"))` for a local installation.
+Local launchers bypass distribution resolution and checksum verification.
+Use absolute paths for local executables outside `PATH`, because each module runs from its containing directory.
+See <<quint-apalache-reference>> for command defaults, version overrides, repositories, and reports.

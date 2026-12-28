@@ -68,6 +68,8 @@ jobs:
         env:
           FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_TLAPS_GITHUB_TOKEN: ${{ github.token }}
+          FORMAL_QUINT_GITHUB_TOKEN: ${{ github.token }}
+          FORMAL_APALACHE_GITHUB_TOKEN: ${{ github.token }}
         run: ./gradlew build --build-cache -PintegrationTestParallelism=2 --stacktrace
 
       - name: Check Java and Gradle compatibility
@@ -76,6 +78,8 @@ jobs:
         env:
           FORMAL_ALLIUM_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_TLAPS_GITHUB_TOKEN: ${{ github.token }}
+          FORMAL_QUINT_GITHUB_TOKEN: ${{ github.token }}
+          FORMAL_APALACHE_GITHUB_TOKEN: ${{ github.token }}
         run: >-
           ${{ matrix.gradle == 'wrapper' && './gradlew' || 'gradle' }}
           :plugin:build :formal-verification-support:build

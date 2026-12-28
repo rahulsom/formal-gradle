@@ -140,7 +140,7 @@ gradlePlugin {
             id = "io.github.rahulsom.formal.tlaplus"
             implementationClass = "com.github.rahulsom.formal.TlaPlusPlugin"
             displayName = "Formal Gradle TLA+"
-            description = "Checks TLA+ models with TLC and proofs with TLAPS"
+            description = "Checks TLA+ with TLC, TLAPS, Quint, and Apalache"
             tags.set(listOf("formal-verification", "tla-plus", "model-checking", "theorem-proving"))
         }
         create("alloy") {

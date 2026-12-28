@@ -62,6 +62,8 @@ final class VerifierProcess {
                         spec.commandLine(command);
                         spec.getEnvironment().remove(AlliumDistribution.GITHUB_TOKEN_ENV);
                         spec.getEnvironment().remove(TlapsDistribution.GITHUB_TOKEN_ENV);
+                        spec.getEnvironment().remove(TlaToolDistribution.QUINT_GITHUB_TOKEN_ENV);
+                        spec.getEnvironment().remove(TlaToolDistribution.APALACHE_GITHUB_TOKEN_ENV);
                         spec.setStandardOutput(onLine == null ? sharedLog : new LineObserver(sharedLog, onLine));
                         spec.setErrorOutput(sharedLog);
                         spec.setIgnoreExitValue(true);
