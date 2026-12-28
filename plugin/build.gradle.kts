@@ -7,7 +7,7 @@ plugins {
 
 group = "io.github.rahulsom.formal"
 version = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-SNAPSHOT")
-description = "Gradle plugins for Allium, TLA+, and Alloy verification"
+description = "Gradle plugins for Allium, TLA+, Alloy, and OpenJML verification"
 
 repositories {
     mavenCentral()
@@ -149,6 +149,13 @@ gradlePlugin {
             displayName = "Formal Gradle Alloy"
             description = "Executes commands in Alloy models"
             tags.set(listOf("formal-verification", "alloy", "model-checking"))
+        }
+        create("openjml") {
+            id = "io.github.rahulsom.formal.openjml"
+            implementationClass = "com.github.rahulsom.formal.OpenJmlPlugin"
+            displayName = "Formal Gradle OpenJML"
+            description = "Checks Java Modeling Language specifications with OpenJML"
+            tags.set(listOf("formal-verification", "openjml", "jml", "java"))
         }
     }
 }

@@ -1,0 +1,87 @@
+[[openjml-reference]]
+
+=== OpenJML configuration and tasks
+
+The `io.github.rahulsom.formal.openjml` plugin registers the `openjml` extension, a shared provisioning task, and three compiler and runtime tasks.
+It downloads and caches the complete OpenJML JDK and solvers without requiring Gradle artifact repositories.
+See <<openjml>> for usage.
+
+[cols="1,2",options="header"]
+|===
+|Extension property |Default and meaning
+
+|`version` |`21.0.29`; the release used by all OpenJML tasks.
+|`downloadBaseUrl` |`https://github.com/OpenJML/OpenJML/releases/download`; an HTTPS or `file:` release mirror.
+|`toolSha256` |Unset; an optional SHA-256 pin overriding upstream or mirror checksum lookup.
+|`sources` |The main Java source set's Java files, including registered generated sources and their producer tasks.
+|`specificationPath` |The main Java source roots; separate `.jml` specifications and helpers are tracked as inputs.
+|`arguments` |Empty list; additional compiler options shared by static checking and RAC compilation.
+|===
+
+Set `sources` with `setFrom(fileTree("src/main/java") { include("**/*.java"); exclude("**/Generated.java") })` to narrow verification.
+Add separate specification roots with `specificationPath.from("src/main/jml")`.
+The compiler receives all selected Java files in one invocation, the main compile classpath, and existing specification directories through an OpenJML properties file.
+When the selected sources contain `module-info.java`, modular dependencies use `--module-path`, following `java.modularity.inferModulePath`.
+Ordinary dependencies remain on the classpath; set a compiler task's `inferModulePath` to override the Java extension convention.
+Dependency contracts on the compile classpath remain available after the configured specification directories.
+Relative compiler options are resolved from the task's `workingDirectory`, which defaults to the project directory.
+The plugin supplies the managed launcher, checking mode, classpath, destination, and sources.
+
+[cols="1,1,2",options="header"]
+|===
+|Task |Type |Behavior
+
+|`provisionOpenjml` |`OpenJmlProvisionTask` |Downloads and verifies the platform archive, then installs or repairs `build/tools/openjml`.
+|`openjmlCheck` |`OpenJmlTask` |Runs `--esc` and participates in `check`.
+|`openjmlRacCompile` |`OpenJmlTask` |Runs `--rac`, recreating `destinationDirectory`, which defaults to `build/openjml/rac`.
+A failed compilation removes partial output classes.
+|`openjmlRacRun` |`OpenJmlRunTask` |Depends on RAC compilation and resource processing, then invokes the bundled Java executable with OpenJML's runtime library and instrumented classes first on its classpath.
+Ordinary main classes are excluded from this classpath.
+Additional directories registered with `sourceSets.main.output.dir(...)` and their producer tasks are included.
+|===
+
+The compiler and runtime tasks expose `sources`, `classpath`, `workingDirectory`, `reportDirectory`, and the managed `installationDirectory`.
+Compiler tasks also expose `mode`, `arguments`, `specificationPath`, `inferModulePath`, and the optional RAC `destinationDirectory`.
+The runner exposes `mainClass`, `mainModule`, `resourceDirectories`, `jvmArguments`, and application `arguments`.
+Applying Gradle's `application` plugin supplies `mainClass`, `mainModule`, and `applicationDefaultJvmArgs` conventions without requiring the application plugin for static checking or RAC compilation.
+Without that plugin, set `openjmlRacRun.mainClass` explicitly.
+When `mainModule` is set, Java resolves the application, modular dependencies, service providers, and required JDK modules into the boot layer at JVM startup.
+Module-targeted JVM options such as `--add-opens` apply to the application module.
+Processed resources and additional source-set output directories are combined with instrumented classes in `runtime-application.jar` so resources remain visible inside the application module.
+
+All tasks skip execution without Java sources and rerun otherwise, including when Gradle reuses the configuration cache.
+Verification and application execution depend on the solver and environment, so task results are not reused from the build cache or considered up to date.
+Each task writes a combined `verification.log` under `build/reports/<task-name>/` by default.
+Source lists and Java compiler arguments use `arguments.txt` in the same directory to support long commands on Windows.
+The specification search path uses `openjml.properties` to keep large modular dependency sets off the command line.
+The runner uses `runtime-classpath.jar` to shorten the classpath and stages modular dependencies under `runtime-modules` to keep the JVM module path bounded.
+A small launcher decodes application arguments from `runtime-arguments.txt`, preserving Unicode independently of the Windows launcher encoding.
+Output directories must be separate from inputs and each other.
+Provisioning and RAC cleanup protect runtime dependencies, resources, and custom runner classpath entries.
+Unavailable runtime-only artifacts do not prevent static checking; running the application still requires its complete runtime classpath.
+Each compiler requires only its own configured source producers and compile dependencies.
+ESC and RAC operate on Java contracts directly and do not generate model-state exports or conformance bindings.
+
+==== Platforms and distribution caching
+
+Managed releases support macOS on ARM64 and x86-64, Linux on ARM64 and x86-64, and Windows on x86-64.
+The Linux x86-64 archive targets Ubuntu 24.04; the host must support the bundled JDK and native solver binaries.
+Unsupported platforms fail with the operating system and architecture in the error message.
+
+The initial download is verified against the selected asset's SHA-256 digest from GitHub release metadata.
+Set `FORMAL_OPENJML_GITHUB_TOKEN` to authenticate metadata requests and use GitHub's authenticated rate limit.
+The token is removed from compiler and application environments.
+Inherited `SMT_SOLVER_DIR`, `OPENJML_SPECS`, and `OPENJML_INSTALL` variables are also removed so the launchers use the managed installation.
+Environment filtering follows Windows case-insensitive names and Unix case-sensitive names.
+Shared cache entries are protected by a file lock and published only after the complete archive verifies.
+Partial downloads do not replace verified archives.
+Each extracted installation has a manifest covering all file contents and executable permissions, including the JDK and solvers.
+A damaged installation is recreated from the verified cached archive, including offline.
+The manifest detects accidental cache damage; it is not an independent trust anchor against an actor who can replace both installed files and their receipt.
+
+Mirrors must serve `<version>/openjml-<platform>-<version>.zip` and provide an `X-Checksum-Sha256` response header, a `.sha256` sidecar, or an explicit `toolSha256` pin.
+Platform names are `macos-arm64`, `macos-x86_64`, `ubuntu-arm64`, `ubuntu-24.04`, and `windows`.
+The mirror URL must be an absolute HTTPS or `file:` URL without credentials, a query, or a fragment.
+For example, set `downloadBaseUrl.set("https://artifacts.example/openjml")` inside `openjml`.
+Changing the version or mirror changes the archive identity and invalidates installation reuse.
+Gradle's `clean` removes the extracted project installation and preserves the shared archive cache.

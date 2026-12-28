@@ -10,12 +10,15 @@
 |TLA+ symbolic checking | `src/main/tlaplus/**/*.tla` | `apalache` | Apalache 0.63.0
 |TLA+ proofs | `src/main/tlaplus/**/*.tla` | `tlaps` | TLAPS 1.6.0-pre
 |Alloy | `src/main/alloy/**/*.als` | `alloyCheck` | Alloy 6.2.0
+|OpenJML | Main Java source set and separate `.jml` specifications | `openjmlCheck`, `openjmlRacCompile`, `openjmlRacRun` | OpenJML 21.0.29
 |===
 
 Run `./gradlew check` to run all applied verifiers, or run a language task individually.
 A task without matching files skips execution.
 Allium, Alloy, and custom launchers run in the specification's containing directory.
 Built-in TLC runs in the module's containing directory, including for scenarios grouped beneath that module.
+OpenJML runs in the project directory; only `openjmlCheck` participates in `check`.
+See <<openjml>> for setup and <<openjml-reference>> for task settings.
 
 ==== Allium
 

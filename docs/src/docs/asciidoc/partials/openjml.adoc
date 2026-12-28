@@ -1,0 +1,50 @@
+[[openjml]]
+
+=== Check Java contracts with OpenJML
+
+Apply `io.github.rahulsom.formal.openjml` to check JML contracts written directly in Java sources or in separate `.jml` files.
+The plugin applies Gradle's `java` plugin and uses the main Java source set and compile classpath.
+It also works alongside the other Formal Gradle plugins.
+
+[source,kotlin]
+----
+plugins {
+    id("io.github.rahulsom.formal.openjml") version "VERSION"
+}
+----
+
+Run `./gradlew openjmlCheck` to download OpenJML and statically verify contracts, or `./gradlew check` to include them with the project's other checks.
+The plugin selects the release for your platform, verifies its SHA-256 checksum, and installs the complete JDK and solvers under `build/tools/openjml`.
+Archives are cached under Gradle User Home at `caches/formal-gradle/openjml` and shared across projects.
+Subsequent runs reuse the installation after checking its contents and executable permissions.
+Run with `--offline` after the first download; a cached archive can also repair a damaged installation or restore it after `clean`.
+No download occurs when there are no Java sources.
+
+OpenJML defaults to version `21.0.29`.
+To select a different release:
+
+[source,kotlin]
+----
+include::{examples-dir}/openjml.gradle.kts[tag=openjml-version]
+----
+
+A nonzero OpenJML exit code fails the task, including unproved specifications with the default OpenJML settings.
+Combined standard output and standard error are saved in `build/reports/openjmlCheck/verification.log`.
+
+For runtime assertion checking, run `./gradlew openjmlRacCompile`.
+It compiles the main Java sources into `build/openjml/rac` using OpenJML's JDK.
+Apply Gradle's `application` plugin and configure `application.mainClass`, then run `./gradlew openjmlRacRun` to compile and execute these instrumented classes.
+The runner uses OpenJML's bundled Java executable and runtime library, the instrumented classes, runtime dependencies, and processed resources.
+The ordinary Java compilation tasks continue to use the project's normal JDK.
+
+Import `com.github.rahulsom.formal.OpenJmlTask` and `com.github.rahulsom.formal.OpenJmlRunTask` to configure options for individual tasks:
+
+[source,kotlin]
+----
+include::{examples-dir}/openjml.gradle.kts[tag=openjml-options]
+----
+
+OpenJML can report a RAC violation while the application exits successfully.
+The runner preserves that output and fails on nonzero process exit codes; it does not interpret diagnostic text as a failure.
+Inspect `build/reports/openjmlRacRun/verification.log` when diagnosing runtime assertions.
+See <<openjml-reference>> for source selection, mirrors, checksum pins, and task properties.

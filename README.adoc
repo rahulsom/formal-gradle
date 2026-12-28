@@ -2,7 +2,7 @@
 
 image::images/formal-elephant.png[An elephant in a tuxedo]
 
-Formal Gradle is a collection of Gradle plugins for working with Allium, TLA+, and Alloy specifications.
+Formal Gradle is a collection of Gradle plugins for working with Allium, TLA+, Alloy, and OpenJML specifications.
 
 https://rahulsom.github.io/formal-gradle/[User guide] · link:docs/src/docs/asciidoc/index.adoc[Guide source]
 
@@ -23,6 +23,11 @@ Only `alliumCheck` participates in Gradle's `check` lifecycle; the other command
 The TLA+ plugin also provides optional `tlaps`, `quint`, and `apalache` tasks with managed distributions and local launcher overrides.
 Enable them during `check` with `tlapsEnabled`, `quintEnabled`, and `apalacheEnabled`.
 See the https://rahulsom.github.io/formal-gradle/#quint-apalache[Quint and Apalache guide] for configuration.
+
+The OpenJML plugin checks JML contracts in the main Java source set with `openjmlCheck`, which participates in `check`.
+It also provides independent `openjmlRacCompile` and `openjmlRacRun` tasks for runtime assertion checking using a managed OpenJML JDK.
+The plugin downloads and verifies the platform distribution automatically, shares cached archives across projects, and reuses or repairs installations offline.
+See the https://rahulsom.github.io/formal-gradle/#openjml[OpenJML guide] for configuration.
 
 == Development Setup
 
@@ -95,7 +100,7 @@ Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A succ
 the rendered guide to the repository's GitHub Pages site.
 
 Add `GRADLE_PUBLISH_KEY` and `GRADLE_PUBLISH_SECRET` as repository Actions secrets using credentials from the Gradle Plugin Portal.
-Pushing a stable SemVer tag such as `v1.2.3` or an RC tag such as `v1.2.3-rc.1` publishes the three `io.github.rahulsom.formal` verifier plugins at that version without the `v` prefix after the build matrix passes and the matching signed support library is downloadable from Maven Central.
+Pushing a stable SemVer tag such as `v1.2.3` or an RC tag such as `v1.2.3-rc.1` publishes the four `io.github.rahulsom.formal` verifier plugins at that version without the `v` prefix after the build matrix passes and the matching signed support library is downloadable from Maven Central.
 The first submission goes through Portal review.
 RC versions use the same signed publication and Central availability checks as stable releases.
 For example, `gh release create --generate-notes --prerelease v1.2.3-rc.1` creates a release candidate from the default branch.
@@ -151,7 +156,7 @@ The top-level `includeBuild` in that example also substitutes the support librar
 The `formal-verification-support` subproject is a Java 17 library independent of Gradle and JUnit.
 It reads TLC plain-text dumps and TSV state tables exported by Alloy or Allium.
 It also provides a standalone Allium CLI helper that rejects failed commands, error diagnostics, and process-analysis findings.
-In Java projects, each verifier plugin adds the support library to `testImplementation` at its own version by default.
+In Java projects, the Allium, TLA+, and Alloy plugins add the support library to `testImplementation` at their own version by default.
 An explicit dependency version overrides that preference.
 When tests live in a separate project, add `io.github.rahulsom:formal-verification-support` directly to that project's test dependencies.
 It does not define application policy, generate model exports, or provide a complete TLA+ value parser.
@@ -171,10 +176,11 @@ A composite invocation substitutes the library as well as the plugins:
 
 == Implementation Details
 
-The `plugin` subproject registers all three plugin IDs in `plugin/build.gradle.kts`.
+The `plugin` subproject registers all four plugin IDs in `plugin/build.gradle.kts`.
 Each language plugin defines its CLI, source path, and verification task.
 `VerificationPlugin` registers the extension and wires the task into `check`.
 `VerificationTask` discovers the selected specifications, runs the tools, and writes reports.
+`OpenJmlPlugin` integrates with Java source sets and registers `OpenJmlTask` and `OpenJmlRunTask` for contract checking and instrumented application execution.
 
 == Artwork
 
