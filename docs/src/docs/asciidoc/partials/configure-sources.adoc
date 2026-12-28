@@ -1,6 +1,6 @@
 === Configure Sources
 
-Set `sourceDirectory`, `includes`, or `excludes` on the `allium`, `tlaplus`, or `alloy` extension to change which files are checked.
+Set `sourceDirectory`, `includes`, or `excludes` on the `allium`, `tlaplus`, `alloy`, or `lean` extension to change which files are checked.
 Include and exclude patterns are relative to the source directory.
 
 [source,kotlin]

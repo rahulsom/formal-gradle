@@ -57,6 +57,18 @@ final class VerifierProcess {
             Consumer<String> onLine,
             List<String> excludedEnvironment)
             throws IOException {
+        return execute(operations, command, workingDirectory, log, onLine, excludedEnvironment, Map.of());
+    }
+
+    static int execute(
+            ExecOperations operations,
+            List<String> command,
+            Path workingDirectory,
+            Path log,
+            Consumer<String> onLine,
+            List<String> excludedEnvironment,
+            Map<String, String> environmentOverrides)
+            throws IOException {
         try (var output = Files.newOutputStream(log)) {
             // Gradle closes stdout and stderr separately. Keep the shared log open until both finish.
             var sharedLog = new OutputStream() {
@@ -80,6 +92,7 @@ final class VerifierProcess {
                                 System.getProperty("os.name")
                                         .toLowerCase(Locale.ROOT)
                                         .startsWith("windows"));
+                        spec.environment(environmentOverrides);
                         spec.setStandardOutput(onLine == null ? sharedLog : new LineObserver(sharedLog, onLine));
                         spec.setErrorOutput(sharedLog);
                         spec.setIgnoreExitValue(true);
@@ -95,6 +108,7 @@ final class VerifierProcess {
                 TlaToolDistribution.QUINT_GITHUB_TOKEN_ENV,
                 TlaToolDistribution.APALACHE_GITHUB_TOKEN_ENV,
                 OpenJmlDistribution.GITHUB_TOKEN_ENV));
+        names.add(LeanDistribution.GITHUB_TOKEN_ENV);
         names.addAll(excluded);
         environment
                 .keySet()

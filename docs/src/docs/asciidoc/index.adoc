@@ -16,7 +16,7 @@
 :support-tests-dir: {docdir}/../../../../formal-verification-support/src/test
 :masthead-image: ../../../../images/formal-elephant.svg
 
-Formal Gradle provides Gradle plugins for Allium, TLA+, Alloy, and OpenJML, plus a Java library for reading exported model states.
+Formal Gradle provides Gradle plugins for Allium, TLA+, Alloy, Lean, and OpenJML, plus a Java library for reading exported model states.
 
 * For a first project, choose an <<first-allium-tutorial,Allium>>, <<first-model-tutorial,TLA+>>, or <<first-alloy-tutorial,Alloy>> tutorial.
 * To solve a specific problem, browse <<how-to-guides>>.

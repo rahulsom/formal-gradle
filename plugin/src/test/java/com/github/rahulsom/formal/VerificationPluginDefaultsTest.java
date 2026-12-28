@@ -38,8 +38,47 @@ class VerificationPluginDefaultsTest {
                 .build();
     }
 
+    @Test
+    void installsLeanConventionsAndRunsLeanOnSelectedSources() throws IOException {
+        write("src/main/lean/Passing.lean");
+
+        project.getPluginManager().apply("io.github.rahulsom.formal.lean");
+
+        var extension = (VerificationExtension) project.getExtensions().getByName("lean");
+        var task = (VerificationTask) project.getTasks().getByName("leanCheck");
+        var check = project.getTasks().getByName("check");
+
+        assertThat(extension.getSourceDirectory().get())
+                .isEqualTo(project.getLayout().getProjectDirectory().dir("src/main/lean"));
+        assertThat(extension.getIncludes().get()).containsExactly("**/*.lean");
+        assertThat(task.getSpecifications().getFiles())
+                .extracting(File::getName)
+                .containsExactly("Passing.lean");
+        assertThat(task.getTool().get()).isEqualTo(VerificationTask.Tool.LEAN);
+        assertThat(task.getJvmArguments().get()).containsExactly("-Xmx512m");
+        var lean = (LeanExtension) extension;
+        assertThat(lean.getVersion().get()).isEqualTo(LeanDistribution.VERSION);
+        assertThat(lean.getDownloadBaseUrl().get()).isEqualTo(LeanDistribution.DEFAULT_DOWNLOAD_BASE_URL);
+        assertThat(lean.distribution("4.36.0"))
+                .isEqualTo(LeanDistribution.forHost().dependencyNotation("4.36.0"));
+        assertThat(VerificationTask.verificationArguments(
+                        VerificationTask.Tool.LEAN,
+                        projectDirectory.resolve("src/main/lean/Passing.lean"),
+                        projectDirectory.resolve("build/reports/lean/Passing.lean"),
+                        false))
+                .containsExactly(
+                        projectDirectory.resolve("src/main/lean/Passing.lean").toString());
+        assertThat(check.getTaskDependencies().getDependencies(check)).anyMatch(dependency -> dependency == task);
+        assertThat(project.getTasks().findByName("generateLeanBindings")).isNull();
+    }
+
     @ParameterizedTest
-    @CsvSource({"allium, alliumCheck, *.allium", "tlaplus, tlc, *.cfg", "alloy, alloyCheck, *.als"})
+    @CsvSource({
+        "allium, alliumCheck, *.allium",
+        "tlaplus, tlc, *.cfg",
+        "alloy, alloyCheck, *.als",
+        "lean, leanCheck, *.lean"
+    })
     void installsConventionsAndWiresCheck(String language, String taskName, String pattern) {
         project.getPluginManager().apply("io.github.rahulsom.formal." + language);
         var extension = (VerificationExtension) project.getExtensions().getByName(language);
@@ -97,7 +136,7 @@ class VerificationPluginDefaultsTest {
                         .getAttribute(Usage.USAGE_ATTRIBUTE)
                         .getName())
                 .isEqualTo(Usage.JAVA_RUNTIME);
-        if (!language.equals("allium")) {
+        if (!language.equals("allium") && !language.equals("lean")) {
             assertThat(distribution
                             .getAttributes()
                             .getAttribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE)
@@ -129,7 +168,7 @@ class VerificationPluginDefaultsTest {
 
     @Test
     void installsSupportOnlyOnceWhenSeveralVerifierPluginsAreApplied() {
-        for (var language : List.of("allium", "tlaplus", "alloy")) {
+        for (var language : List.of("allium", "tlaplus", "alloy", "lean")) {
             project.getPluginManager().apply("io.github.rahulsom.formal." + language);
         }
         project.getPluginManager().apply("java");
@@ -309,7 +348,8 @@ class VerificationPluginDefaultsTest {
     @CsvSource({
         "tlaplus, https://github.com/tlaplus/tlaplus/releases/download",
         "allium, https://github.com/juxt/allium-tools/releases/download",
-        "alloy, https://repo.maven.apache.org/maven2/"
+        "alloy, https://repo.maven.apache.org/maven2/",
+        "lean, https://github.com/leanprover/lean4/releases/download"
     })
     void configuresUpstreamOrMirrorRepositoriesOnlyWhenRequested(String language, String upstream) {
         project.getPluginManager().apply("io.github.rahulsom.formal." + language);
@@ -323,7 +363,7 @@ class VerificationPluginDefaultsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"tlaplus", "allium", "alloy"})
+    @CsvSource({"tlaplus", "allium", "alloy", "lean"})
     void rejectsHttpMirrorsBeforeRegisteringARepository(String language) {
         project.getPluginManager().apply("io.github.rahulsom.formal." + language);
         var extension = (VerificationExtension) project.getExtensions().getByName(language);
@@ -341,6 +381,20 @@ class VerificationPluginDefaultsTest {
         assertThat(extension.getDownloadBaseUrl().get()).isEqualTo("https://artifacts.example.com/allium");
         extension.getDownloadBaseUrl().set("https://checksums.example.com/allium");
         assertThat(extension.getDownloadBaseUrl().get()).isEqualTo("https://checksums.example.com/allium");
+    }
+
+    @Test
+    void leanMirrorAndVersionAreConfigurable() {
+        project.getPluginManager().apply("io.github.rahulsom.formal.lean");
+        var extension = project.getExtensions().getByType(LeanExtension.class);
+
+        extension.repository("https://artifacts.example.com/lean");
+        assertThat(extension.getDownloadBaseUrl().get()).isEqualTo("https://artifacts.example.com/lean");
+        extension.getVersion().set("4.36.0");
+        assertThat(extension.getVersion().get()).isEqualTo("4.36.0");
+
+        var repository = project.getRepositories().getByName("leanReleases");
+        assertThat(repository).isInstanceOf(org.gradle.api.artifacts.repositories.IvyArtifactRepository.class);
     }
 
     @Test

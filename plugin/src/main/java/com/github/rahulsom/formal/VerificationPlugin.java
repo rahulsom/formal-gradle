@@ -48,6 +48,7 @@ abstract class VerificationPlugin implements Plugin<Project> {
             case ALLIUM -> AlliumExtension.class;
             case TLC -> TlaPlusExtension.class;
             case ALLOY -> VerificationExtension.class;
+            case LEAN -> LeanExtension.class;
         };
         VerificationExtension extension = project.getExtensions().create(name, extensionType);
         extension
@@ -69,6 +70,8 @@ abstract class VerificationPlugin implements Plugin<Project> {
                     VerifierRepository.add(project, name, tool, url);
                     if (extension instanceof AlliumExtension allium)
                         allium.getDownloadBaseUrl().set(url);
+                    if (extension instanceof LeanExtension lean)
+                        lean.getDownloadBaseUrl().set(url);
                 },
                 VerifierRepository.upstream(tool));
         boolean offline = project.getGradle().getStartParameter().isOffline();
@@ -79,6 +82,16 @@ abstract class VerificationPlugin implements Plugin<Project> {
                     .convention(project.getProviders()
                             .gradleProperty("formal.allium.downloadBaseUrl")
                             .orElse(AlliumDistribution.DEFAULT_DOWNLOAD_BASE_URL));
+        }
+        if (extension instanceof LeanExtension lean) {
+            lean.getVersion()
+                    .convention(project.getProviders()
+                            .gradleProperty("formal.lean.version")
+                            .orElse(LeanDistribution.VERSION));
+            lean.getDownloadBaseUrl()
+                    .convention(project.getProviders()
+                            .gradleProperty("formal.lean.downloadBaseUrl")
+                            .orElse(LeanDistribution.DEFAULT_DOWNLOAD_BASE_URL));
         }
         var includes = extension.getIncludes();
         var excludes = extension.getExcludes();
@@ -91,6 +104,14 @@ abstract class VerificationPlugin implements Plugin<Project> {
                         project, () -> AlliumDistribution.forHost().dependencyNotation(AlliumDistribution.VERSION));
             case TLC -> toolConfiguration(project, () -> "org.lamport:tla2tools:" + TlcDistribution.VERSION + "@jar");
             case ALLOY -> toolConfiguration(project, () -> "org.alloytools:org.alloytools.alloy.dist:6.2.0@jar");
+            case LEAN ->
+                toolConfiguration(
+                        project,
+                        () -> LeanDistribution.forHost()
+                                .dependencyNotation(
+                                        extension instanceof LeanExtension lean
+                                                ? lean.getVersion().get()
+                                                : LeanDistribution.VERSION));
         };
         var needsTool = project.getProviders().of(VerifierSources.class, spec -> {
             var parameters = spec.getParameters();
@@ -141,6 +162,13 @@ abstract class VerificationPlugin implements Plugin<Project> {
             } else {
                 task.getToolSha256().set(extension.getToolSha256());
             }
+            if (extension instanceof LeanExtension lean) {
+                task.getToolVersion()
+                        .set(taskTool.map(artifact ->
+                                artifact.version().isBlank() ? lean.getVersion().get() : artifact.version()));
+            } else {
+                task.getToolVersion().set(taskTool.map(ToolArtifact::version));
+            }
             task.getJvmArguments().set(extension.getJvmArguments());
             task.getArguments().set(extension.getArguments());
             task.getExportStates().set(extension.getExportStates());
@@ -157,7 +185,6 @@ abstract class VerificationPlugin implements Plugin<Project> {
                 task.getDownloadBaseUrl().set(allium.getDownloadBaseUrl());
             }
             task.getToolFile().fileProvider(taskTool.map(ToolArtifact::file));
-            task.getToolVersion().set(taskTool.map(ToolArtifact::version));
             task.getReportDirectory()
                     .convention(project.getLayout().getBuildDirectory().dir("reports/" + name));
         };
@@ -204,12 +231,14 @@ abstract class VerificationPlugin implements Plugin<Project> {
     }
 
     private void registerBindings(Project project, VerificationExtension extension, Provider<FileTree> specifications) {
+        if (tool == VerificationTask.Tool.LEAN) return;
         var format = StateBindings.Format.valueOf(tool.name());
         String language = tool.name().toLowerCase(Locale.ROOT);
         String taskSuffix = switch (tool) {
             case TLC -> "Tlc";
             case ALLOY -> "Alloy";
             case ALLIUM -> "Allium";
+            case LEAN -> "Lean";
         };
         var files = project.files(extension.getSourceDirectory())
                 .getAsFileTree()
@@ -307,13 +336,15 @@ abstract class VerificationPlugin implements Plugin<Project> {
         var objects = project.getObjects();
         attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, Category.LIBRARY));
         attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.class, Usage.JAVA_RUNTIME));
-        if (tool != VerificationTask.Tool.ALLIUM) {
+        if (tool != VerificationTask.Tool.ALLIUM && tool != VerificationTask.Tool.LEAN) {
             attributes.attribute(
                     LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
                     objects.named(LibraryElements.class, LibraryElements.JAR));
         }
-        configuration.defaultDependencies(
-                dependencies -> dependencies.add(project.getDependencies().create(defaultCoordinates.get())));
+        configuration.defaultDependencies(dependencies -> {
+            String coordinates = defaultCoordinates.get();
+            if (coordinates != null) dependencies.add(project.getDependencies().create(coordinates));
+        });
         return configuration;
     }
 

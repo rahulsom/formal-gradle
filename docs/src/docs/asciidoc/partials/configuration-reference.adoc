@@ -1,6 +1,6 @@
 === Configuration Reference
 
-The model verifier plugins create extensions named `allium`, `tlaplus`, or `alloy`.
+The model verifier plugins create extensions named `allium`, `tlaplus`, `alloy`, or `lean`.
 The Java contract verifier uses the separate <<openjml-reference,OpenJML extension and task properties>>.
 Configure its Gradle properties with `set(...)`; list properties also support `add(...)` and `addAll(...)`.
 Calling `set(...)` on a list replaces its defaults.
@@ -19,7 +19,7 @@ Properties exposed by the shared extension only affect the verifiers listed belo
 
 |`includes`
 |All
-|Allium: `**/*.allium`; TLC: `**/*.cfg`; Alloy: `**/*.als`
+|Allium: `**/*.allium`; TLC: `**/*.cfg`; Alloy: `**/*.als`; Lean: `**/*.lean`
 |Ant-style patterns relative to `sourceDirectory`.
 Custom patterns further restrict the language's files; they do not select files in another language.
 
@@ -47,7 +47,7 @@ Custom launchers bypass this pin.
 |Built-in TLC and Alloy
 |`["-Xmx512m"]`
 |Arguments inserted before the Java launcher’s `-jar` or `-cp` option.
-Native Allium and custom launchers do not use these arguments.
+Native Allium and Lean launchers and custom launchers do not use these arguments.
 
 |`exportStates`
 |All
@@ -131,6 +131,18 @@ Custom launchers supply their own command prefix and bypass this list.
 Supports HTTP, HTTPS, and local `file:` checksum sources.
 Setting this property alone does not register or change an artifact repository.
 `allium.repository(url)` sets both the repository and this property; a later explicit assignment overrides the checksum URL.
+
+|`version`
+|`lean`
+|`4.37.1`
+|Lean release version resolved for `leanTool`.
+Use `lean.distribution(version)` to create the platform-specific dependency notation.
+
+|`downloadBaseUrl`
+|`lean`
+|Lean 4 GitHub releases
+|Base URL associated with Lean distribution resolution.
+`lean.repository(url)` registers the mirror and sets this property.
 |===
 
 This example pins the default TLC 1.7.4 JAR and runs both JVM verifiers with a 256 MB heap.
@@ -168,6 +180,10 @@ Applying a plugin does not register repositories automatically.
 |`alloyTool`
 |`org.alloytools:org.alloytools.alloy.dist:6.2.0@jar`
 |Maven Central
+
+|`leanTool`
+|`leanprover:lean4:4.37.1:<platform>@zip`
+|Lean 4 GitHub releases
 |===
 
 Each tool configuration resolves exactly one artifact and disables transitive dependency resolution.
@@ -175,6 +191,7 @@ Declaring a dependency replaces the default dependency for that configuration.
 `allium.distribution(version)` accepts a release version without the leading `v` and returns coordinates with the running platform's classifier and archive extension.
 Allium provisioning requires a release version from module coordinates; use `commandLine` for an already installed executable.
 Local JAR file dependencies work for TLC and Alloy.
+Lean resolves the Lean 4 release through `leanTool`; custom launchers can still use `lean.commandLine`.
 `tlapsVersion` selects the default TLAPS distribution and local-launcher protocol, defaulting to `"1.6.0-pre"`.
 Use `"1.5.0"` for the older Linux x86-64 release, whose upstream tag is `"202210041448"`.
 For TLAPS, `tlapsCommandLine` defaults to an empty list, enabling automatic provisioning.

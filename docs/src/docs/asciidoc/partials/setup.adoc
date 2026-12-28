@@ -12,3 +12,4 @@ include::{examples-dir}/apply-plugins.gradle.kts[tag=apply-plugins]
 
 See <<configure-repositories>> before running a verifier.
 For Java contracts, apply `io.github.rahulsom.formal.openjml`; the plugin manages its OpenJML JDK automatically as described in <<openjml>>.
+For Lean, apply `io.github.rahulsom.formal.lean`; `leanCheck` downloads and extracts Lean 4.37.1 by default.
