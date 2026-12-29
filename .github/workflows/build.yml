@@ -71,7 +71,7 @@ jobs:
           FORMAL_QUINT_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_APALACHE_GITHUB_TOKEN: ${{ github.token }}
           FORMAL_OPENJML_GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew build --build-cache -PintegrationTestParallelism=2 --stacktrace
+        run: ./gradlew build --build-cache -PintegrationTestParallelism=4 --stacktrace
 
       - name: Check Java and Gradle compatibility
         if: ${{ !matrix.primary }}
@@ -85,7 +85,7 @@ jobs:
         run: >-
           ${{ matrix.gradle == 'wrapper' && './gradlew' || 'gradle' }}
           :plugin:build :formal-verification-support:build
-          --build-cache -PintegrationTestParallelism=2 --stacktrace
+          --build-cache -PintegrationTestParallelism=4 --stacktrace
 
       - name: Validate release deployment runtime without publishing
         shell: bash
