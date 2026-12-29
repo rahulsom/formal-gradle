@@ -20,10 +20,18 @@ import javax.tools.ToolProvider;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+@Execution(ExecutionMode.CONCURRENT)
 class OpenJmlIntegrationTest {
+    @TempDir
+    static Path toolProject;
+
+    private static Path compilerInstallation;
+
     @TempDir
     Path project;
 
@@ -31,6 +39,7 @@ class OpenJmlIntegrationTest {
     @ValueSource(strings = {"environment", "workingDirectory", "staleEmptyDirectory"})
     void ignoresAmbientCompilerClasspath(String location) throws IOException {
         consumer();
+        useCompilerFixture();
         var dependency = write("ambient-src/External.java", "public class External {}\n");
         var classes = switch (location) {
             case "workingDirectory" -> project;
@@ -44,7 +53,7 @@ class OpenJmlIntegrationTest {
         write("src/main/java/Counter.java", "public class Counter { public External external; }\n");
         var environment = new HashMap<>(System.getenv());
         environment.put("CLASSPATH", classes.toString());
-        assertThat(runner("openjmlCheck")
+        assertThat(compilerRunner("openjmlCheck")
                         .withEnvironment(environment)
                         .buildAndFail()
                         .getOutput())
@@ -67,6 +76,7 @@ class OpenJmlIntegrationTest {
     @Test
     void infersModulePathForStaticCheckingAndRacCompilation() throws IOException {
         consumer();
+        useCompilerFixture();
         var descriptor = write(
                 "library-src/module-info.java",
                 "module library { exports library; provides library.Service with library.Library; }\n");
@@ -172,36 +182,24 @@ class OpenJmlIntegrationTest {
                     }
                 }
                 """);
-        var first = runner("openjmlCheck", "openjmlRacCompile").build();
+        var first = compilerRunner("openjmlCheck", "openjmlRacCompile").build();
         assertThat(first.task(":openjmlCheck").getOutcome()).isEqualTo(SUCCESS);
         assertThat(first.task(":openjmlRacCompile").getOutcome()).isEqualTo(SUCCESS);
         assertThat(project.resolve("build/openjml/rac/module-info.class")).exists();
-        assertThat(runner("openjmlRacRun", "--offline")
-                        .build()
-                        .task(":openjmlRacRun")
-                        .getOutcome())
-                .isEqualTo(SUCCESS);
+        var run = compilerRunner("openjmlRacRun");
+        assertThat(run.build().task(":openjmlRacRun").getOutcome()).isEqualTo(SUCCESS);
         assertThat(Files.readString(project.resolve("build/reports/openjmlRacRun/verification.log")))
                 .contains("module-service-1");
-        assertThat(runner("openjmlRacRun", "--offline").build().getOutput()).contains("Reusing configuration cache.");
-        assertThat(runner("openjmlRacRun", "--offline", "-PcrossModuleMain")
-                        .build()
-                        .getOutput())
+        assertThat(run.build().getOutput()).contains("Reusing configuration cache.");
+        assertThat(compilerRunner("openjmlRacRun", "-PcrossModuleMain").build().getOutput())
                 .contains("BUILD SUCCESSFUL");
         assertThat(Files.readString(project.resolve("build/reports/openjmlRacRun/verification.log")))
                 .contains("cross-module-main");
-        assertThat(runner("openjmlCheck", "openjmlRacCompile", "--offline")
-                        .build()
-                        .task(":openjmlCheck")
-                        .getOutcome())
-                .isEqualTo(SUCCESS);
-        assertThat(runner("openjmlCheck", "openjmlRacCompile", "--offline")
-                        .build()
-                        .getOutput())
-                .contains("Reusing configuration cache.");
+        var reused = compilerRunner("openjmlCheck", "openjmlRacCompile").build();
+        assertThat(reused.task(":openjmlCheck").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(reused.getOutput()).contains("Reusing configuration cache.");
         append("java.modularity.inferModulePath.set(false)\n");
-        assertThat(runner("openjmlCheck", "--offline").buildAndFail().getOutput())
-                .contains("module not found: library");
+        assertThat(compilerRunner("openjmlCheck").buildAndFail().getOutput()).contains("module not found: library");
     }
 
     @Test
@@ -393,13 +391,10 @@ class OpenJmlIntegrationTest {
                         "2");
         assertThat(runner("openjmlRacRun", "--offline").build().getOutput()).contains("Reusing configuration cache.");
         Files.writeString(specification, Files.readString(specification).replace("n + 1", "n + 2"));
-        assertThat(runner("openjmlCheck", "--offline").buildAndFail().getOutput())
-                .contains("OpenJML failed (exit 6)", "Postcondition", "verification.log");
-        assertThat(runner("openjmlRacRun", "--offline")
-                        .build()
-                        .task(":openjmlRacRun")
-                        .getOutcome())
-                .isEqualTo(SUCCESS);
+        var violated = runner("openjmlCheck", "openjmlRacRun", "--offline", "--continue")
+                .buildAndFail();
+        assertThat(violated.getOutput()).contains("OpenJML failed (exit 6)", "Postcondition", "verification.log");
+        assertThat(violated.task(":openjmlRacRun").getOutcome()).isEqualTo(SUCCESS);
         assertThat(Files.readString(runtimeLog)).contains("JML postcondition is false");
         Files.writeString(specification, Files.readString(specification).replace("n + 2", "n + 1"));
         append("tasks.named<OpenJmlRunTask>(\"openjmlRacRun\") { arguments.set(listOf(\"exit\")) }\n");
@@ -421,6 +416,30 @@ class OpenJmlIntegrationTest {
                 "import java.util.concurrent.Callable\nplugins { id(\"io.github.rahulsom.formal.openjml\") }\n");
     }
 
+    private void useCompilerFixture() throws IOException {
+        append("""
+                tasks.named<com.github.rahulsom.formal.OpenJmlProvisionTask>("provisionOpenjml") {
+                    installationDirectory.fileValue(file(providers.gradleProperty("compilerFixture").get()))
+                }
+                """);
+    }
+
+    // The compiler cases use one real installation. The provisioning cases exercise their own installations.
+    private static synchronized Path compilerInstallation() throws IOException {
+        if (compilerInstallation == null) {
+            Files.writeString(toolProject.resolve("settings.gradle.kts"), "rootProject.name = \"openjml-fixture\"\n");
+            Files.writeString(
+                    toolProject.resolve("build.gradle.kts"), "plugins { id(\"io.github.rahulsom.formal.openjml\") }\n");
+            var source = toolProject.resolve("src/main/java/Fixture.java");
+            Files.createDirectories(source.getParent());
+            Files.writeString(source, "class Fixture {}\n");
+            var result = runnerFor(toolProject, List.of("provisionOpenjml")).build();
+            assertThat(result.task(":provisionOpenjml").getOutcome()).isEqualTo(SUCCESS);
+            compilerInstallation = toolProject.resolve("build/tools/openjml");
+        }
+        return compilerInstallation;
+    }
+
     private void append(String text) throws IOException {
         Files.writeString(project.resolve("build.gradle.kts"), text, StandardOpenOption.APPEND);
     }
@@ -432,10 +451,20 @@ class OpenJmlIntegrationTest {
     }
 
     private GradleRunner runner(String... tasks) {
+        return runnerFor(project, List.of(tasks));
+    }
+
+    private GradleRunner compilerRunner(String... tasks) throws IOException {
         var arguments = new ArrayList<>(List.of(tasks));
+        arguments.addAll(List.of("--offline", "-x", "provisionOpenjml", "-PcompilerFixture=" + compilerInstallation()));
+        return runnerFor(project, arguments);
+    }
+
+    private static GradleRunner runnerFor(Path directory, List<String> tasks) {
+        var arguments = new ArrayList<>(tasks);
         arguments.addAll(List.of("--stacktrace", "--configuration-cache", "--max-workers=2"));
         return GradleRunner.create()
-                .withProjectDir(project.toFile())
+                .withProjectDir(directory.toFile())
                 .withPluginClasspath()
                 .withTestKitDir(
                         Path.of(System.getProperty("formalGradleTestKitHome")).toFile())

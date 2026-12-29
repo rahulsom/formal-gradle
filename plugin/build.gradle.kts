@@ -39,8 +39,10 @@ testing {
             targets.configureEach {
                 testTask.configure {
                     shouldRunAfter(tasks.test)
-                    val parallelism = providers.gradleProperty("integrationTestParallelism").orElse("1")
+                    val parallelism = providers.gradleProperty("integrationTestParallelism")
+                        .orElse(minOf(4, gradle.startParameter.maxWorkerCount).toString())
                     systemProperty("junit.jupiter.execution.parallel.enabled", "true")
+                    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
                     systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
                     systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", parallelism.get())
                     systemProperty("junit.jupiter.execution.parallel.config.fixed.max-pool-size", parallelism.get())
