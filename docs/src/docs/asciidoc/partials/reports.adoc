@@ -1,16 +1,18 @@
 === Reports
 
-Each task writes under `build/reports/allium`, `build/reports/tlaplus`, or `build/reports/alloy`.
+The primary Allium, TLC, Alloy, and Lean tasks write under `build/reports/<language>`, using `tlaplus` for TLC.
+Each specification or module has a source-relative directory containing its `verification.log`.
 The additional Allium tasks use `build/reports/alliumAnalyse`, `build/reports/alliumPlan`, and `build/reports/alliumParse` so their results survive runs of the other tasks.
+OpenJML writes one combined `verification.log` per task in `build/reports/openjmlCheck`, `build/reports/openjmlRacCompile`, or `build/reports/openjmlRacRun`.
 For example, `src/main/alloy/orders/Orders.als` has a log at `build/reports/alloy/orders/Orders.als/verification.log`.
 Any Alloy solutions and execution receipt sit in the adjacent `results` directory.
 When a verifier runs, it refreshes its task's reports.
-An unchanged verification with intact outputs is `UP-TO-DATE`.
-With `--build-cache`, Gradle can restore the reports and exports of a successful managed run as `FROM-CACHE`.
+For tasks that support result reuse, an unchanged verification with intact outputs is `UP-TO-DATE`.
+With `--build-cache`, Gradle can restore the reports and exports of an eligible managed run as `FROM-CACHE`.
 Restored logs describe the original run and may include its paths and timings.
 Changes to model files, the verifier distribution, or verifier options cause Gradle to check the new inputs.
 
-Custom launchers and Lean verification run every time. JVM options beyond heap sizing, injected JVM options, and TLC options that may read or write external files also disable reuse.
+Custom launchers, Lean verification, and the OpenJML compiler and runtime tasks run on each invocation with matching sources. JVM options beyond heap sizing, injected JVM options, and TLC options that may read or write external files also disable reuse.
 Managed TLAPS runs with a `TLAPM_SMT_SOLVER` override and TLC runs that resolve a module outside the source tree also execute each time.
 For models that access external data, declare that data as additional task inputs or force execution with `--rerun-tasks`.
 

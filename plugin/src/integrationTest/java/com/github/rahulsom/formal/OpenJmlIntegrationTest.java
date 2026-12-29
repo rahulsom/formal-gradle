@@ -203,6 +203,35 @@ class OpenJmlIntegrationTest {
     }
 
     @Test
+    void verifiesTheTutorialContractAndReportsAFailedPostcondition() throws IOException {
+        write("settings.gradle.kts", "rootProject.name = \"openjml-tutorial\"\n");
+        try (var build = getClass().getResourceAsStream("/examples/tutorial-openjml.gradle.kts")) {
+            write(
+                    "build.gradle.kts",
+                    new String(Objects.requireNonNull(build).readAllBytes(), StandardCharsets.UTF_8)
+                            .replace(" version \"VERSION\"", ""));
+        }
+        useCompilerFixture();
+        String contract;
+        try (var source = getClass().getResourceAsStream("/verifiers/jml/Counter.java")) {
+            contract = new String(Objects.requireNonNull(source).readAllBytes(), StandardCharsets.UTF_8);
+        }
+        var counter = write("src/main/java/Counter.java", contract);
+
+        assertThat(compilerRunner("openjmlCheck").build().task(":openjmlCheck").getOutcome())
+                .isEqualTo(SUCCESS);
+        Files.writeString(counter, contract.replace("return n + 1;", "return n;"));
+        compilerRunner("openjmlCheck").buildAndFail();
+        assertThat(project.resolve("build/reports/openjmlCheck/verification.log"))
+                .content()
+                .contains("Postcondition");
+
+        Files.writeString(counter, contract);
+        assertThat(compilerRunner("check").build().task(":openjmlCheck").getOutcome())
+                .isEqualTo(SUCCESS);
+    }
+
+    @Test
     void provisionsRealJdkChecksContractsAndRunsInstrumentedApplicationOffline() throws IOException {
         consumer();
         try (var example = getClass().getResourceAsStream("/examples/openjml.gradle.kts")) {

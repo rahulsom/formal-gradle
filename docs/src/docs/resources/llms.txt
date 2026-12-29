@@ -1,13 +1,14 @@
 # Formal Gradle
 
-> Gradle plugins for verifying Allium, TLA+, Alloy, and OpenJML specifications, with a Java library for replaying exported model states in conformance tests.
+> Gradle plugins for checking Allium, TLA+, Alloy, and Lean specifications and JML contracts, with a Java library for replaying exported model states in conformance tests.
 
 Apply the verifier plugins you need.
-Configure tool repositories for model verifiers; OpenJML downloads and caches its complete JDK and solvers automatically.
-Each verifier is wired into Gradle's `check` task and skips execution when no matching specifications exist.
+Configure tool repositories for Allium, TLA+, Alloy, and Lean. OpenJML downloads and caches its complete JDK and solvers automatically.
+Each plugin's primary verifier is wired into Gradle's `check` task and skips execution when no matching sources exist.
+Lean checks selected modules and their local imports in dependency order. Managed checks treat warnings such as `sorry` as errors.
 OpenJML checks contracts in the main Java source set using a managed OpenJML JDK and also supports independent runtime assertion compilation and execution.
 Allium also exposes opt-in alliumAnalyse, alliumPlan, and alliumParse tasks with independent reports.
-Model checks are bounded by the model domains.
+Model checks are bounded by the model domains. Lean checks the stated theorems under their hypotheses and axioms. OpenJML checks Java code under the assumptions expressed in its contracts and checker options.
 Binding schemas default to a valid Java package from the project group, otherwise formal.generated.<language>.
 Java binding consumers enable state exports automatically for eligible built-in models; Allium requires export plans for all selected specifications.
 The user guide is authored in AsciiDoc; its plain-text source and executable Kotlin DSL examples are linked below.
@@ -30,14 +31,16 @@ The user guide is authored in AsciiDoc; its plain-text source and executable Kot
 
 - [Verifier repositories](https://rahulsom.github.io/formal-gradle/#configure-repositories): Artifact mirrors, repository helpers, archive layouts, and checksum lookup.
 - [OpenJML](https://rahulsom.github.io/formal-gradle/#openjml): Managed OpenJML downloads and caching, static checking of Java contracts, RAC compilation, and instrumented application execution.
-- [Tutorials](https://rahulsom.github.io/formal-gradle/#tutorials): Check an Allium specification and its diagnostics, verify a TLA+ counter, check Alloy command expectations, and test Java code using exported states and generated bindings.
+- [Tutorials](https://rahulsom.github.io/formal-gradle/#tutorials): Check Allium, TLA+, and Alloy models, verify a Lean proof with a local import, and check a Java method against a JML contract.
 - [How-to guides](https://rahulsom.github.io/formal-gradle/#how-to-guides): Configure plugins, repositories, versions, sources, local launchers, mirrors, bindings, analysis, and state exports.
 - [Reference](https://rahulsom.github.io/formal-gradle/#reference): Configuration defaults, tasks, reports, launcher contracts, Java APIs, binding schemas, expectations, and export plan formats.
-- [Explanation](https://rahulsom.github.io/formal-gradle/#explanation): Verification versus application conformance, bounded guarantees, and export publication and cleanup.
+- [Explanation](https://rahulsom.github.io/formal-gradle/#explanation): Guarantees of model checks, Lean proofs, and JML contract checks, plus exported evidence for application tests.
 - [Plain-text guide index](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/index.adoc): AsciiDoc navigation and includes; fetch the referenced partial files under docs/src/docs/asciidoc/partials for the prose and follow their example includes.
 - [Allium tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-allium-tutorial.adoc): Check a decision specification and diagnose an unused entity.
 - [TLA+ tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-model-tutorial.adoc): Complete walkthrough of a passing model and a failing invariant.
 - [Alloy tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-alloy-tutorial.adoc): Check instance and assertion expectations and inspect a counterexample.
+- [Lean tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-lean-tutorial.adoc): Reuse a proof from a local module and diagnose an unfinished proof.
+- [JML tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-jml-tutorial.adoc): Verify a Java method with OpenJML and diagnose a failed postcondition.
 - [TLA+ Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-states-tutorial.adoc): Export the counter states and detect a Java implementation mistake.
 - [Allium Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-allium-states-tutorial.adoc): Enumerate finite decisions, export a TSV, generate bindings, and detect a Java policy mistake.
 - [Alloy Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-alloy-states-tutorial.adoc): Export decision combinations from a solved instance, generate bindings, and detect a Java policy mistake.

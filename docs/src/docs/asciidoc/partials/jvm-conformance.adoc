@@ -4,7 +4,7 @@ The framework-independent `io.github.rahulsom:formal-verification-support:0.1.0`
 It has no dependency on the Gradle API, JUnit, or a verifier distribution.
 Successful pushes to `main` publish `0.1.0-SNAPSHOT` to `https://central.sonatype.com/repository/maven-snapshots/`.
 Stable tags and release candidate tags such as `v0.1.0-rc.1` publish releases to Maven Central and GitHub Packages through Waena.
-Applying a verifier plugin to a Java project automatically adds the library to `testImplementation`, using the plugin's own version as a preference.
+Applying an Allium, TLA+, Alloy, or Lean plugin to a Java project automatically adds the library to `testImplementation`, using the plugin's own version as a preference.
 See <<support-library>> to add it to a separate test project.
 
 `io.github.rahulsom.formal.support.TlcStates` reads TLC 1.7.4 plain-text `-dump` files with numbered states and variable assignments.

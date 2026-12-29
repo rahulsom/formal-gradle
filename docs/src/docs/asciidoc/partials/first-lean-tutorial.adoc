@@ -1,0 +1,69 @@
+[[first-lean-tutorial]]
+
+=== Lean tutorial
+
+In this tutorial, you will check a Lean proof that imports a local module and see how Gradle reports an unfinished proof.
+You need Java 17 or newer, a compatible Gradle installation, and network access to the Gradle Plugin Portal and GitHub Releases.
+The managed Lean distribution supports macOS and Linux on ARM64 and x86-64, and Windows on x86-64.
+Start in a small Gradle project that already has a wrapper.
+For a new directory, run `gradle init --type basic --dsl kotlin` using your installed Gradle.
+Run every command below from the project root.
+
+==== Apply the plugin
+
+Put the following in `build.gradle.kts`, replacing `VERSION` with a published version from the link:https://plugins.gradle.org/plugin/io.github.rahulsom.formal.lean[Gradle Plugin Portal].
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-lean.gradle.kts[tag=tutorial-lean]
+----
+
+The repository helper lets Gradle resolve the Lean distribution from GitHub Releases.
+
+==== Define and use a proof
+
+Create `src/main/lean/Alpha.lean`.
+
+[source,text]
+----
+include::{verifiers-dir}/lean/Alpha.lean[]
+----
+
+`Alpha.lean` defines `alpha` as a proof of the proposition `True`.
+Create `src/main/lean/Proof.lean` to reuse that proof.
+
+[source,text]
+----
+include::{verifiers-dir}/lean/Proof.lean[]
+----
+
+`import Alpha` refers to the module defined in `Alpha.lean` relative to the Lean source root.
+The theorem `importedProof` uses `alpha` as its proof.
+
+==== Check the proof
+
+[source,shell]
+----
+./gradlew leanCheck
+----
+
+The build should succeed.
+The plugin compiles `Alpha.lean` before `Proof.lean`, so Lean can resolve the import.
+Each module gets a log under `build/reports/lean`, including `build/reports/lean/Proof.lean/verification.log`.
+
+==== Diagnose an unfinished proof
+
+Create `src/main/lean/Sorry.lean`.
+
+[source,text]
+----
+include::{verifiers-dir}/lean/Sorry.lean[]
+----
+
+`sorry` marks a proof as unfinished. The managed Lean checker treats the resulting warning as an error.
+Run `./gradlew leanCheck` again. The task should fail.
+Open `build/reports/lean/Sorry.lean/verification.log` and find `declaration uses 'sorry'`.
+
+Delete `src/main/lean/Sorry.lean` and run `./gradlew check`.
+The build should succeed and include `leanCheck` in Gradle's verification lifecycle.
+See <<lean-sources-and-tasks,Lean source and task options>> for source layout and import handling.

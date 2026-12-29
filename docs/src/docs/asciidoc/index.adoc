@@ -18,7 +18,7 @@
 
 Formal Gradle provides Gradle plugins for Allium, TLA+, Alloy, Lean, and OpenJML, plus a Java library for reading exported model states.
 
-* For a first project, choose an <<first-allium-tutorial,Allium>>, <<first-model-tutorial,TLA+>>, or <<first-alloy-tutorial,Alloy>> tutorial.
+* For a first project, choose an <<first-allium-tutorial,Allium>>, <<first-model-tutorial,TLA+>>, <<first-alloy-tutorial,Alloy>>, <<first-lean-tutorial,Lean>>, or <<first-jml-tutorial,JML>> tutorial.
 * To solve a specific problem, browse <<how-to-guides>>.
 * To look up an option or file format, use <<reference>>.
 * To understand the guarantees, read <<explanation>>.
@@ -29,13 +29,17 @@ Formal Gradle provides Gradle plugins for Allium, TLA+, Alloy, Lean, and OpenJML
 
 Learn by completing a small project, with expected results at each step.
 
-Each language tutorial starts from its own small Gradle project and continues from specification checks to Java conformance tests.
+Each tutorial starts with a small Gradle project. The Allium, TLA+, and Alloy tutorials also show how to test Java code against exported model states.
 
 include::partials/first-allium-tutorial.adoc[]
 
 include::partials/first-model-tutorial.adoc[]
 
 include::partials/first-alloy-tutorial.adoc[]
+
+include::partials/first-lean-tutorial.adoc[]
+
+include::partials/first-jml-tutorial.adoc[]
 
 [[how-to-guides]]
 
@@ -109,7 +113,7 @@ include::partials/allium-snapshots.adoc[]
 
 == Explanation
 
-Understand the boundaries between model verification, exported evidence, and application tests.
+Understand what model checks, theorem proofs, and Java contract checks establish, and where application tests fit.
 
 include::partials/verification-and-conformance.adoc[]
 

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.gradle.testkit.runner.GradleRunner;
@@ -73,16 +74,16 @@ class LeanIntegrationTest {
             entry(zip, "lean/lib/lean/Init.olean", "standard library");
         }
         write("settings.gradle.kts", "rootProject.name = \"lean-fixture\"\n");
-        write("build.gradle.kts", """
-                plugins { id("io.github.rahulsom.formal.lean") }
-                lean {
-                    repository("%s")
-                    version.set("4.36.0")
-                }
-                """.formatted(mirror.toUri()));
-        write("src/main/lean/Proof.lean", "example : True := trivial\n");
-        write("src/main/lean/Alpha.lean", "def alpha : True := trivial\n");
-        Files.writeString(project.resolve("src/main/lean/Proof.lean"), "import Alpha\nexample : True := trivial\n");
+        try (var build = getClass().getResourceAsStream("/examples/tutorial-lean.gradle.kts")) {
+            write(
+                    "build.gradle.kts",
+                    new String(Objects.requireNonNull(build).readAllBytes(), StandardCharsets.UTF_8)
+                            .replace(" version \"VERSION\"", "")
+                            .replace("repository()", "repository(\"%s\")".formatted(mirror.toUri())));
+        }
+        write("gradle.properties", "formal.lean.version=4.36.0\n");
+        writeTutorialModule("Alpha.lean");
+        writeTutorialModule("Proof.lean");
         var external = write("external/External.olean", "PASS");
         var environment = new HashMap<>(System.getenv());
         environment.put("LEAN_PATH", external.getParent().toString());
@@ -107,10 +108,15 @@ class LeanIntegrationTest {
         Files.delete(dotted);
         Files.delete(nested);
 
-        var sorry = write("src/main/lean/Sorry.lean", "example : False := by sorry\n");
+        var sorry = writeTutorialModule("Sorry.lean");
         assertThat(runner(environment).buildAndFail().getOutput())
                 .contains("declaration uses 'sorry'", "1 specification(s) failed");
+        assertThat(project.resolve("build/reports/lean/Sorry.lean/verification.log"))
+                .content()
+                .contains("declaration uses 'sorry'");
         Files.delete(sorry);
+        assertThat(runner(environment, "check").build().task(":leanCheck").getOutcome())
+                .isEqualTo(SUCCESS);
         var report = project.resolve("build/reports/lean/Proof.lean/verification.log");
         assertThat(report).hasContent("Lean fixture verified\n");
 
@@ -205,9 +211,21 @@ class LeanIntegrationTest {
         return Files.writeString(path, content);
     }
 
+    private Path writeTutorialModule(String name) throws IOException {
+        try (var module = getClass().getResourceAsStream("/verifiers/lean/" + name)) {
+            return write(
+                    "src/main/lean/" + name,
+                    new String(Objects.requireNonNull(module).readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
     private GradleRunner runner(HashMap<String, String> environment) {
+        return runner(environment, "leanCheck");
+    }
+
+    private GradleRunner runner(HashMap<String, String> environment, String task) {
         var arguments = new ArrayList<>(
-                List.of("leanCheck", "--offline", "--build-cache", "--configuration-cache", "--max-workers=2"));
+                List.of(task, "--offline", "--build-cache", "--configuration-cache", "--max-workers=2"));
         return GradleRunner.create()
                 .withProjectDir(project.toFile())
                 .withPluginClasspath()

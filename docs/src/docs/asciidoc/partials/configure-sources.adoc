@@ -7,3 +7,8 @@ Include and exclude patterns are relative to the source directory.
 ----
 include::{examples-dir}/source-overrides.gradle.kts[tag=source-overrides]
 ----
+
+For managed Lean checks, the patterns select entry modules. Lean also compiles their local imports from `sourceDirectory`, including imported files excluded by those patterns.
+
+For JML, set `openjml.sources` to choose the Java files to check. Add directories to `openjml.specificationPath` for separate `.jml` files.
+See <<openjml-reference>> for source-set defaults and separate specification paths.

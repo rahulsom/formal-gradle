@@ -3,24 +3,25 @@
 === Configure verifier repositories
 
 [[_tool_repositories]]
-Gradle resolves verifier distributions from the consumer's repositories and caches them with its other dependencies.
+Gradle resolves Allium, TLA+, Alloy, and Lean distributions from the consumer's repositories and caches them with its other dependencies.
+OpenJML fetches its distribution separately. See <<openjml-distribution,OpenJML mirrors and offline caching>> for its release layout.
 Prefer an artifact repository such as Artifactory or Nexus for verifier tools and other dependencies, reusing the project's existing repositories and mirrors.
 Use the upstream repositories below when no suitable artifact repository is available.
-To add each verifier's upstream repository in `build.gradle.kts`, call its extension helper:
+Call the extension helpers in `build.gradle.kts` for the plugins you apply:
 
 [source,kotlin]
 ----
 include::{examples-dir}/tool-repositories.gradle.kts[tag=tool-repositories]
+include::{examples-dir}/tutorial-lean.gradle.kts[tag=lean-repository]
 ----
 
 Pass a mirror base URL to `repository("https://artifacts.example.com/tlaplus/releases/download")` instead to use a proxy.
 The helpers register exclusive repositories for the tool coordinates, with artifact-only Ivy layouts for GitHub Releases and a Maven repository for Alloy.
 Allium's helper also selects the same base URL for checksum lookup.
-Lean's helper registers the Lean 4 release coordinates and can point to an Artifactory/Nexus mirror.
-When the Lean plugin is applied, call `lean { repository() }` or `lean { repository("https://artifacts.example.com/lean") }`.
 For TLAPS, use the separate `tlaplus.tlapsRepository()` or `tlaplus.tlapsRepository(url)` helper; it also configures the checksum URL.
 Repository registration is explicit; applying a plugin alone does not add repositories.
 The helpers accept HTTPS and local `file:` mirrors and reject HTTP URLs.
+Java projects also need a repository such as Maven Central for any Java dependencies, including the <<_jvm_conformance_test_support,conformance support library>> when it is on the test classpath.
 
 For settings-owned repositories, including `RepositoriesMode.FAIL_ON_PROJECT_REPOS`, keep using `settings.gradle.kts` instead of calling the helpers:
 
@@ -32,7 +33,8 @@ include::{examples-dir}/tool-repositories.settings.gradle.kts[tag=tool-repositor
 Keep the repositories for the verifier plugins you apply.
 For an internal Maven mirror serving the JARs, publish `tla2tools.jar` as `org.lamport:tla2tools:1.7.4` and mirror `org.alloytools:org.alloytools.alloy.dist:6.2.0`.
 For Allium, mirror the release archives with their original filenames and configure the Ivy base URL using <<use-allium-mirror>>.
-For Lean, mirror `lean-<version>-<platform>.zip` with `leanprover:lean4:<version>:<platform>@zip` coordinates and point `lean.repository(url)` at the mirror.
-A local Maven or Ivy repository serving those artifacts works with the same dependency declarations.
+For Lean, serve `v<version>/lean-<version>-<platform>.zip` at the base URL passed to `lean.repository(url)`.
+For a settings-owned Maven or Ivy repository, use the coordinates `leanprover:lean4:<version>:<platform>@zip`.
+To change the Lean mirror in the settings example, set the `formal.lean.downloadBaseUrl` Gradle property.
 
 For Allium checksum sidecars and offline archives, see <<use-allium-mirror>>.

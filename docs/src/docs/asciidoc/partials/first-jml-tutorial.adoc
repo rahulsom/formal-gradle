@@ -1,0 +1,55 @@
+[[first-jml-tutorial]]
+
+=== JML tutorial
+
+In this tutorial, you will use OpenJML to verify a Java method against a Java Modeling Language (JML) contract and diagnose a failed postcondition.
+You need Java 17 or newer, a compatible Gradle installation, and network access to the Gradle Plugin Portal and GitHub Releases.
+Use a platform supported by the <<openjml-reference,managed OpenJML distribution>>.
+Start in a small Gradle project that already has a wrapper.
+For a new directory, run `gradle init --type basic --dsl kotlin` using your installed Gradle.
+Run every command below from the project root.
+
+==== Apply the plugin
+
+Put the following in `build.gradle.kts`, replacing `VERSION` with a published version from the link:https://plugins.gradle.org/plugin/io.github.rahulsom.formal.openjml[Gradle Plugin Portal].
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-openjml.gradle.kts[tag=tutorial-openjml]
+----
+
+The plugin applies Gradle's Java plugin and checks the main Java sources.
+The first run downloads the OpenJML JDK and solvers for your platform.
+
+==== Write a method and its contract
+
+Create `src/main/java/Counter.java`.
+
+[source,java]
+----
+include::{verifiers-dir}/jml/Counter.java[]
+----
+
+OpenJML reads the `/*@ ... @*/` block as JML.
+The `requires` clause restricts inputs to nonnegative integers below `Integer.MAX_VALUE`, so incrementing the input fits in a Java `int`.
+The `ensures` clause says that the returned value, written as `\result`, equals the input plus one.
+
+==== Verify the contract
+
+[source,shell]
+----
+./gradlew openjmlCheck
+----
+
+The build should succeed. OpenJML checks the method against its postcondition for every input allowed by the precondition.
+
+==== Inspect a failed postcondition
+
+Change the method body to return `n` and keep the contract as written.
+Run `./gradlew openjmlCheck` again.
+The task should fail. Open `build/reports/openjmlCheck/verification.log` and look for `Postcondition`.
+For example, the precondition accepts 0, for which the modified method returns 0 and the contract requires 1.
+
+Restore the method body to return `n + 1` and run `./gradlew check`.
+The build should succeed and include `openjmlCheck` in Gradle's verification lifecycle.
+Continue with <<openjml>> to compile and run Java with runtime assertion checking.

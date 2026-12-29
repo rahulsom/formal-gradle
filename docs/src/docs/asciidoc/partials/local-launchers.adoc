@@ -41,3 +41,5 @@ lean {
 Put any JVM or verifier options directly in the prefix.
 Reset `commandLine` to an empty list to restore built-in provisioning and verification.
 See <<launcher-contract>> for appended arguments and the features custom launchers bypass.
+
+OpenJML's tasks use the managed JDK and solvers. Use an <<openjml-distribution,OpenJML release mirror or cached archive>> to run them without downloading from GitHub.
