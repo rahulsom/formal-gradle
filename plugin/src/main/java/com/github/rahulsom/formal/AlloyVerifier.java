@@ -49,6 +49,15 @@ final class AlloyVerifier {
                 if (commands.isEmpty()) {
                     throw new IllegalStateException("No Alloy commands in " + model);
                 }
+                var export = model.resolveSibling(model.getFileName().toString().replace(".als", ".export"));
+                var exporting = exportStates && Files.exists(export);
+                if (exporting
+                        && commands.stream()
+                                        .filter(command -> command.label.equals("Export"))
+                                        .count()
+                                > 1) {
+                    throw new IllegalStateException("Multiple Alloy commands are labeled Export in " + model);
+                }
                 var ordinal = 0;
                 for (var command : commands) {
                     if (command.expects != 0 && command.expects != 1) {
@@ -72,9 +81,7 @@ final class AlloyVerifier {
                         failures.add(name);
                     }
                     total++;
-                    var export =
-                            model.resolveSibling(model.getFileName().toString().replace(".als", ".export"));
-                    if (exportStates && command.label.equals("Export") && result == 1 && Files.exists(export)) {
+                    if (exporting && command.label.equals("Export") && result == 1) {
                         export(
                                 world,
                                 solution,

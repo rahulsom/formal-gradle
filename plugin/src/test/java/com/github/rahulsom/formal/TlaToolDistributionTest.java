@@ -64,7 +64,10 @@ class TlaToolDistributionTest {
         var expected = checksum(archive);
         Files.writeString(Path.of(archive + ".sha256"), expected.toUpperCase() + "  " + archive.getFileName() + "\n");
         provision(distribution, archive, null, mirror.toUri().toString(), true);
-        assertThat(directory.resolve("tools/.verified-sha256")).exists();
+        try (var files = Files.walk(directory.resolve("tools"))) {
+            assertThat(files.filter(path -> path.endsWith(".verified-sha256")).toList())
+                    .hasSize(1);
+        }
         Files.writeString(Path.of(archive + ".sha256"), "malformed");
         // A matching receipt authorizes offline repair from the original, verified artifact.
         var installed = installedFile(name);
@@ -189,9 +192,12 @@ class TlaToolDistributionTest {
         return archive;
     }
 
-    private Path installedFile(String name) {
-        return directory.resolve(
-                name.equals("quint") ? "tools/quint" : "tools/apalache-" + VERSION + "/lib/apalache.jar");
+    private Path installedFile(String name) throws IOException {
+        try (var files = Files.walk(directory.resolve("tools"))) {
+            return files.filter(path -> path.endsWith(name.equals("quint") ? "quint" : "lib/apalache.jar"))
+                    .findFirst()
+                    .orElseThrow();
+        }
     }
 
     private static TlaToolDistribution distribution(String name) {

@@ -2,7 +2,9 @@ package com.github.rahulsom.formal;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
@@ -100,20 +102,33 @@ public abstract class OpenJmlRunTask extends DefaultTask {
      */
     @TaskAction
     public void run() throws IOException {
-        if (!getMainClass().isPresent() || getMainClass().get().isBlank())
+        var mainClass = getMainClass().getOrElse("");
+        if (mainClass.isBlank())
             throw new GradleException(
                     "Configure application.mainClass or openjmlRacRun.mainClass before running RAC classes.");
+        var application = getApplicationClassesDirectory().get().getAsFile();
+        var runtime = new LinkedHashSet<>(List.of(application));
+        runtime.addAll(getClasspath().getFiles());
         var reports = getReportDirectory().get().getAsFile().toPath();
         var inputs = new ArrayList<>(getSources().getFiles());
-        inputs.addAll(getClasspath().getFiles());
+        inputs.addAll(runtime);
         inputs.addAll(getResourceDirectories().getFiles());
         inputs.add(getInstallationDirectory().get().getAsFile());
         inputs.add(getArchiveDirectory().get().getAsFile());
         OpenJmlExecution.separate(reports, inputs);
+        var racOutput = application.toPath().toAbsolutePath().normalize();
+        var entryPoint =
+                racOutput.resolve(mainClass.replace('.', '/') + ".class").normalize();
+        if (!entryPoint.startsWith(racOutput)
+                || !Files.isRegularFile(racOutput.resolve(OpenJmlExecution.RAC_RECEIPT))
+                || !Files.isRegularFile(entryPoint)) {
+            throw new GradleException(
+                    "OpenJML RAC compilation did not produce the application main class " + mainClass);
+        }
         var mainModule = getMainModule().getOrElse("");
         var paths = OpenJmlModulePath.infer(
                 !mainModule.isBlank(),
-                getClasspath().getFiles(),
+                runtime,
                 mainModule.isBlank()
                         ? 0
                         : OpenJmlModulePath.javaFeature(
@@ -126,13 +141,13 @@ public abstract class OpenJmlRunTask extends DefaultTask {
                 : OpenJmlExecution.applicationModule(
                         reports,
                         mainModule,
-                        getApplicationClassesDirectory().get().getAsFile(),
+                        application,
                         paths.modulePath(),
                         getResourceDirectories().getFiles().stream()
                                 .filter(File::isDirectory)
                                 .toList());
         var arguments = OpenJmlExecution.runtimeArguments(
-                reports, mainModule, getMainClass().get(), getArguments().get());
+                reports, mainModule, mainClass, getArguments().get());
         var workingDirectory = getWorkingDirectory().get().getAsFile().toPath();
         var command = new ArrayList<>(OpenJmlExecution.launcher(getInstallationDirectory(), "java"));
         command.addAll(getJvmArguments().get());

@@ -17,6 +17,7 @@ import java.util.zip.ZipOutputStream;
 import javax.inject.Inject;
 import org.gradle.api.Project;
 import org.gradle.api.file.ArchiveOperations;
+import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.file.FileTree;
 import org.gradle.api.logging.Logging;
 import org.gradle.api.resources.ReadableResource;
@@ -27,6 +28,7 @@ final class ProvisioningFixture implements AutoCloseable {
     final Path root;
     final Path tools;
     final ArchiveOperations archives;
+    final FileSystemOperations files;
     final AtomicInteger requests = new AtomicInteger();
     private final Project project;
     private HttpServer server;
@@ -35,12 +37,17 @@ final class ProvisioningFixture implements AutoCloseable {
         this.root = root.toRealPath();
         tools = this.root.resolve("tools");
         project = ProjectBuilder.builder().withProjectDir(this.root.toFile()).build();
-        archives = project.getObjects().newInstance(ArchiveServices.class).getArchives();
+        var services = project.getObjects().newInstance(ArchiveServices.class);
+        archives = services.getArchives();
+        files = services.getFiles();
     }
 
     public abstract static class ArchiveServices {
         @Inject
         public abstract ArchiveOperations getArchives();
+
+        @Inject
+        public abstract FileSystemOperations getFiles();
     }
 
     Path archive(String key) {

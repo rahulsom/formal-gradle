@@ -35,6 +35,7 @@ For runtime assertion checking, run `./gradlew openjmlRacCompile`.
 It compiles the main Java sources into `build/openjml/rac` using OpenJML's JDK.
 Apply Gradle's `application` plugin and configure `application.mainClass`, then run `./gradlew openjmlRacRun` to compile and execute these instrumented classes.
 The runner uses OpenJML's bundled Java executable and runtime library, the instrumented classes, runtime dependencies, and processed resources.
+The configured main class must be present in the successful RAC compilation output.
 The ordinary Java compilation tasks continue to use the project's normal JDK.
 
 Import `com.github.rahulsom.formal.OpenJmlTask` and `com.github.rahulsom.formal.OpenJmlRunTask` to configure options for individual tasks:

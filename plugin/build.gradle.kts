@@ -34,6 +34,7 @@ testing {
             dependencies {
                 implementation(project())
                 implementation(project(":formal-verification-support"))
+                runtimeOnly(libs.alloy)
             }
             targets.configureEach {
                 testTask.configure {

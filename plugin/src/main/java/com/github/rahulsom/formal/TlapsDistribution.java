@@ -9,13 +9,13 @@ import java.io.Reader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLConnection;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryNotEmptyException;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -167,13 +167,15 @@ record TlapsDistribution(String classifier) {
                 }
             }
             Files.writeString(staged.resolve(RECEIPT), manifest(staged));
-            if (Files.exists(installation, LinkOption.NOFOLLOW_LINKS) && !isVerified(installation)) {
-                files.delete(delete -> delete.delete(installation));
-            }
-            try {
-                Files.move(staged, installation, StandardCopyOption.ATOMIC_MOVE);
-            } catch (FileAlreadyExistsException | DirectoryNotEmptyException race) {
-                if (!isVerified(installation)) throw race;
+            try (var channel = FileChannel.open(
+                            installation.resolveSibling(actual + ".lock"),
+                            StandardOpenOption.CREATE,
+                            StandardOpenOption.WRITE);
+                    var lock = DistributionLock.acquire(channel, "the TLAPS installation lock")) {
+                if (!isVerified(installation)) {
+                    files.delete(delete -> delete.delete(installation));
+                    Files.move(staged, installation, StandardCopyOption.ATOMIC_MOVE);
+                }
             }
         } finally {
             files.delete(delete -> delete.delete(staged));
