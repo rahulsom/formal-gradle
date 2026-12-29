@@ -31,14 +31,11 @@ final class BindingInference {
     private BindingInference() {}
 
     static Map<String, String> infer(StateBindings.Format format, Path model, Path plan) throws IOException {
-        if (!Files.isRegularFile(model)) {
-            throw new IllegalArgumentException("Missing model for binding inference: " + model);
-        }
-        String source = withoutComments(Files.readString(model), format);
         return switch (format) {
-            case TLC -> tlc(source);
-            case ALLIUM -> allium(source, plan);
-            case ALLOY -> alloy(source, plan);
+            case TLC -> tlc(readModel(model, "\\\\\\*[^\\r\\n]*|\\(\\*[\\s\\S]*?\\*\\)"));
+            case ALLIUM -> allium(readModel(model, "--[^\\r\\n]*"), plan);
+            case ALLOY -> alloy(readModel(model, "(?://|--)[^\\r\\n]*|/\\*[\\s\\S]*?\\*/"), plan);
+            case LEAN -> throw new IllegalArgumentException("Lean bindings require explicit column types");
         };
     }
 
@@ -217,12 +214,11 @@ final class BindingInference {
         return "";
     }
 
-    private static String withoutComments(String source, StateBindings.Format format) {
-        var comments = switch (format) {
-            case TLC -> "\\\\\\*[^\\r\\n]*|\\(\\*[\\s\\S]*?\\*\\)";
-            case ALLOY -> "(?://|--)[^\\r\\n]*|/\\*[\\s\\S]*?\\*/";
-            case ALLIUM -> "--[^\\r\\n]*";
-        };
+    private static String readModel(Path model, String comments) throws IOException {
+        if (!Files.isRegularFile(model)) {
+            throw new IllegalArgumentException("Missing model for binding inference: " + model);
+        }
+        var source = Files.readString(model);
         return Pattern.compile("(" + STRING + ")|" + comments)
                 .matcher(source)
                 .replaceAll(match -> java.util.regex.Matcher.quoteReplacement(

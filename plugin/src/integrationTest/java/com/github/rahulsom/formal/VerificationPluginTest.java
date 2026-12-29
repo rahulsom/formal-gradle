@@ -806,6 +806,10 @@ class VerificationPluginTest {
         fixture("Counter.bindings", "src/main/tlaplus/Counter.bindings");
         fixture("BinaryCounter.java", "src/main/java/sample/BinaryCounter.java");
         fixture("CounterConformanceTest.java", "src/test/java/sample/CounterConformanceTest.java");
+        var schema = project.resolve("src/main/tlaplus/Counter.bindings");
+        Files.writeString(schema, "record CounterSnapshot\n" + Files.readString(schema));
+        var conformance = project.resolve("src/test/java/sample/CounterConformanceTest.java");
+        Files.writeString(conformance, Files.readString(conformance).replace("CounterState", "CounterSnapshot"));
 
         var passing = runner("test").build();
         assertOutcome(passing, ":tlc", SUCCESS);
@@ -839,10 +843,15 @@ class VerificationPluginTest {
         fixture("DecisionPolicy.java", "src/main/java/sample/DecisionPolicy.java");
         var withoutBindings = runner("test", "--configuration-cache").build();
         assertThat(withoutBindings.task(":" + language + "Check")).isNull();
+        assertOutcome(withoutBindings, ":generate" + taskSuffix + "Bindings", NO_SOURCE);
         assertOutcome(withoutBindings, ":test", NO_SOURCE);
 
         fixture("TutorialDecision.bindings", models + "Decision.bindings");
         fixture("DecisionConformanceTest.java", "src/test/java/sample/DecisionConformanceTest.java");
+        var schema = project.resolve(models + "Decision.bindings");
+        Files.writeString(schema, "record DecisionRow\n" + Files.readString(schema));
+        var conformance = project.resolve("src/test/java/sample/DecisionConformanceTest.java");
+        Files.writeString(conformance, Files.readString(conformance).replace("DecisionState", "DecisionRow"));
 
         var passing = runner("test", "--configuration-cache").build();
         assertOutcome(passing, ":generate" + taskSuffix + "Bindings", SUCCESS);
@@ -860,7 +869,7 @@ class VerificationPluginTest {
         assertOutcome(failed, ":" + language + "Check", TaskOutcome.UP_TO_DATE);
         assertOutcome(failed, ":test", FAILED);
         assertThat(Files.readString(project.resolve("build/test-results/test/TEST-sample.DecisionConformanceTest.xml")))
-                .contains("<failure", "DecisionState[");
+                .contains("<failure", "DecisionRow[");
         fixture("DecisionPolicy.java", "src/main/java/sample/DecisionPolicy.java");
         assertOutcome(runner("test").build(), ":test", SUCCESS);
     }
@@ -1337,10 +1346,11 @@ class VerificationPluginTest {
             """);
         var models = Files.createDirectories(project.resolve("specs/inventory"));
         var schema = models.resolve("Stock.bindings");
+        var generate = runner("generateTlcBindings", "--offline", "--configuration-cache");
+        assertOutcome(generate.build(), ":generateTlcBindings", NO_SOURCE);
         fixture("Stock.bindings", "specs/inventory/Stock.bindings");
         var source = project.resolve("build/generated/sources/tlc/test/java/sample/StockState.java");
-        var first = runner("generateTlcBindings", "--offline", "--configuration-cache")
-                .build();
+        var first = generate.build();
         assertOutcome(first, ":generateTlcBindings", SUCCESS);
         assertThat(first.task(":tlc")).isNull();
         var classes = Files.createDirectory(temporaryDirectory.resolve("compiled-bindings"));
@@ -1378,19 +1388,15 @@ class VerificationPluginTest {
         assertThat(javaSource.contains("\"inventory/Stock.tla\"")).isTrue();
         assertThat(javaSource.contains("case \"add\" -> ADD;")).isTrue();
 
-        var second = runner("generateTlcBindings", "--offline", "--configuration-cache")
-                .build();
+        var second = generate.build();
         assertOutputContains(second, "Reusing configuration cache.");
         assertOutcome(second, ":generateTlcBindings", TaskOutcome.UP_TO_DATE);
 
         Files.delete(schema);
-        assertOutcome(
-                runner("generateTlcBindings", "--offline", "--configuration-cache")
-                        .build(),
-                ":generateTlcBindings",
-                SUCCESS);
+        assertThat(generate.build().task(":generateTlcBindings").getOutcome()).isIn(SUCCESS, NO_SOURCE);
         assertThat(Files.exists(source)).isFalse();
         assertThat(source.resolveSibling("StockCases.java")).doesNotExist();
+        assertOutcome(generate.build(), ":generateTlcBindings", NO_SOURCE);
     }
 
     @ParameterizedTest
@@ -1490,11 +1496,17 @@ class VerificationPluginTest {
         var missing = runner(task, "--offline").buildAndFail();
         assertOutputContains(missing, "Missing sibling export plan Stock.export");
 
+        var schemaContents = Files.readString(schema);
+        Files.delete(schema);
+        var generate = runner(task, "--offline", "--configuration-cache");
+        assertThat(generate.build().task(task).getOutcome()).isIn(SUCCESS, NO_SOURCE);
+        assertThat(project.resolve("build/generated/sources/" + language + "/test/java/sample/StockState.java"))
+                .doesNotExist();
+        assertOutcome(generate.build(), task, NO_SOURCE);
+
+        Files.writeString(schema, schemaContents);
         Files.writeString(buildFile, "\n" + language + " { generateBindings.set(false) }\n", StandardOpenOption.APPEND);
-        assertOutcome(runner(task, "--offline").build(), task, SUCCESS);
-        assertThat(Files.exists(
-                        project.resolve("build/generated/sources/" + language + "/test/java/sample/StockState.java")))
-                .isFalse();
+        assertOutcome(generate.build(), task, NO_SOURCE);
     }
 
     @ParameterizedTest
@@ -1529,6 +1541,12 @@ class VerificationPluginTest {
                     }
                     """);
                 Files.writeString(plan, "input ready ready\noutput labels labels\n");
+                writeAlliumModel(models.resolve("WithoutPlan.allium"), """
+                    -- allium: 3
+                    entity WithoutPlan {
+                        ready: Boolean
+                    }
+                    """);
             }
             case "alloy" -> {
                 writeAlloyModel(model, """
