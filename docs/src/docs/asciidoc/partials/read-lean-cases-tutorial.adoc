@@ -8,7 +8,7 @@ Keep the passing Lean model and proofs. You will evaluate the Lean policy on rep
 
 Create `src/main/lean/DiscountCases.lean`.
 
-[source,text]
+[source,lean]
 ----
 include::{verifiers-dir}/lean/DiscountCases.lean[]
 ----

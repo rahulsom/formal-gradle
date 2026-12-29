@@ -6,7 +6,7 @@ import { test } from "node:test";
 const assets = new URL("../docs/build/highlightjs/", import.meta.url);
 const context = vm.createContext({ console });
 vm.runInContext(readFileSync(new URL("highlight.min.js", assets), "utf8"), context);
-for (const language of ["tlaplus", "allium", "alloy", "formal", "gradle"]) {
+for (const language of ["tlaplus", "allium", "alloy", "formal", "gradle", "lean"]) {
     vm.runInContext(readFileSync(new URL(`languages/${language}.min.js`, assets), "utf8"), context);
 }
 const { hljs } = context;
@@ -16,6 +16,9 @@ for (const [language, fixture, keyword] of [
     ["tlcconfig", "Passing.cfg", "INVARIANT"],
     ["allium", "Semantics.allium", "entity"],
     ["alloy", "TutorialItems.als", "sig"],
+    ["lean", "lean/Discount.lean", "def"],
+    ["lean", "lean/DiscountProof.lean", "theorem"],
+    ["lean", "lean/DiscountCases.lean", "do"],
 ]) {
     test(`${language} highlights ${fixture}`, () => {
         const source = readFileSync(
@@ -32,6 +35,7 @@ for (const [language, source] of [
     ["tlaplus", String.raw`\* VARIABLE "ignored" 42`],
     ["allium", '-- entity "ignored" 42'],
     ["alloy", '// sig "ignored" 42'],
+    ["lean", '-- theorem "ignored" 42'],
 ]) {
     test(`${language} keeps keywords inside comments unhighlighted`, () => {
         const { value } = hljs.highlight(source, { language });
@@ -39,6 +43,24 @@ for (const [language, source] of [
         assert.doesNotMatch(value, /hljs-keyword|hljs-string|hljs-number/);
     });
 }
+
+test("Lean highlights proof syntax after nested comments", () => {
+    const source = '/- outer /- theorem -/ "ignored" 42 -/\ntheorem sample : 0 ≤ 1 := by decide';
+    const { value } = hljs.highlight(source, { language: "lean" });
+    const [comment, proof] = value.split("\n");
+    assert.match(comment, /^<span class="hljs-comment">.*42 -\/<\/span>$/);
+    assert.doesNotMatch(comment, /hljs-keyword|hljs-string|hljs-number/);
+    assert.match(proof, /<span class="hljs-keyword">theorem<\/span>/);
+    assert.match(proof, /<span class="hljs-number">0<\/span>/);
+    assert.match(proof, /<span class="hljs-operator">≤<\/span>/);
+    assert.match(proof, /<span class="hljs-keyword">decide<\/span>/);
+});
+
+test("Lean highlights evaluation commands and interpolated strings", () => {
+    const { value } = hljs.highlight('#eval s!"{true}"', { language: "lean" });
+    assert.match(value, /<span class="hljs-meta">#eval<\/span>/);
+    assert.match(value, /<span class="hljs-string">s!&quot;\{true\}&quot;<\/span>/);
+});
 
 for (const language of ["kotlin", "java", "shell"]) {
     test(`the bundled highlighter retains ${language} support`, () => {
