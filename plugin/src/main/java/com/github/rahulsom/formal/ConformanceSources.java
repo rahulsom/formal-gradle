@@ -1,18 +1,24 @@
 package com.github.rahulsom.formal;
 
 import java.io.File;
-import java.io.Serializable;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import javax.inject.Inject;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.ValueSource;
 
-abstract class ConformanceSources implements ValueSource<ConformanceSources.Discovery, ConformanceSources.Parameters> {
+abstract class ConformanceSources implements ValueSource<Map<String, List<String>>, ConformanceSources.Parameters> {
+    static final String BINDINGS = "bindings";
+    static final String AUTOMATIC_EXPORTS = "automaticExports";
+
     @Inject
     public ConformanceSources() {}
 
@@ -22,10 +28,8 @@ abstract class ConformanceSources implements ValueSource<ConformanceSources.Disc
         Property<Boolean> getInferBindings();
     }
 
-    record Discovery(List<String> schemas, boolean automaticExports) implements Serializable {}
-
     @Override
-    public Discovery obtain() {
+    public Map<String, List<String>> obtain() {
         var parameters = getParameters();
         var tool = parameters.getTool().get();
         boolean lean = tool == VerificationTask.Tool.LEAN;
@@ -44,7 +48,7 @@ abstract class ConformanceSources implements ValueSource<ConformanceSources.Disc
                 schemas.add(path.replace(File.separatorChar, '/'));
             }
         }
-        boolean hasExportableBinding = false;
+        var exportableSchemas = new TreeSet<String>();
         boolean alliumPlansComplete = true;
         for (var path : VerifierSources.relativePaths(directory, selected)) {
             var model = Path.of(path);
@@ -59,11 +63,20 @@ abstract class ConformanceSources implements ValueSource<ConformanceSources.Disc
                 alliumPlansComplete = false;
             }
             if (ready && (infer || Files.isRegularFile(root.resolve(schema)))) {
-                schemas.add(schema.toString().replace(File.separatorChar, '/'));
-                hasExportableBinding = true;
+                var schemaPath = schema.toString().replace(File.separatorChar, '/');
+                schemas.add(schemaPath);
+                if (!lean) exportableSchemas.add(schemaPath);
             }
         }
-        return new Discovery(List.copyOf(schemas), !lean && hasExportableBinding && alliumPlansComplete);
+        return result(schemas, alliumPlansComplete ? exportableSchemas : List.of());
+    }
+
+    static Map<String, List<String>> result(Collection<String> schemas, Collection<String> exportableSchemas) {
+        // Gradle 8's configuration cache cannot restore the immutable collection proxies here.
+        var result = new LinkedHashMap<String, List<String>>();
+        result.put(BINDINGS, new ArrayList<>(schemas));
+        result.put(AUTOMATIC_EXPORTS, new ArrayList<>(exportableSchemas));
+        return result;
     }
 
     static Set<String> bindingInputs(List<String> schemas, StateBindings.Format format) {

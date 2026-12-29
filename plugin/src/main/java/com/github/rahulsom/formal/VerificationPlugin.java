@@ -4,6 +4,7 @@ import java.io.File;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
@@ -193,7 +194,11 @@ abstract class VerificationPlugin implements Plugin<Project> {
         var conformance = conformanceSources(project, extension);
         if (tool != VerificationTask.Tool.LEAN) {
             configureAutomaticExports(
-                    project, extension, verify.flatMap(VerificationTask::getCommandLine), conformance);
+                    project,
+                    extension,
+                    verify.flatMap(VerificationTask::getCommandLine),
+                    conformance.map(sources ->
+                            !sources.get(ConformanceSources.AUTOMATIC_EXPORTS).isEmpty()));
         }
         if (tool == VerificationTask.Tool.ALLIUM) {
             registerAlliumCommands(project, configureVerifier);
@@ -210,7 +215,8 @@ abstract class VerificationPlugin implements Plugin<Project> {
             }
         });
         var generated = project.files(exportFiles).builtBy(verify);
-        var bindingsEnabled = registerBindings(project, extension, verify, conformance);
+        var bindingsEnabled = registerBindings(
+                project, extension, verify, conformance.map(sources -> sources.get(ConformanceSources.BINDINGS)));
         var states = verify.flatMap(VerificationTask::getExportStates);
         var enabled = switch (tool) {
             case LEAN -> bindingsEnabled;
@@ -248,11 +254,10 @@ abstract class VerificationPlugin implements Plugin<Project> {
             Project project,
             VerificationExtension extension,
             TaskProvider<VerificationTask> verify,
-            Provider<ConformanceSources.Discovery> conformance) {
+            Provider<List<String>> schemas) {
         var format = StateBindings.Format.valueOf(tool.name());
         boolean lean = tool == VerificationTask.Tool.LEAN;
         var empty = project.files();
-        var schemas = conformance.map(ConformanceSources.Discovery::schemas);
         var hasSchemas = schemas.map(paths -> !paths.isEmpty());
         var bindingFiles = schemas.zip(extension.getSourceDirectory(), (paths, directory) -> {
             if (paths.isEmpty()) return empty;
@@ -305,8 +310,7 @@ abstract class VerificationPlugin implements Plugin<Project> {
         return hasSchemas;
     }
 
-    private Provider<ConformanceSources.Discovery> conformanceSources(
-            Project project, VerificationExtension extension) {
+    private Provider<Map<String, List<String>>> conformanceSources(Project project, VerificationExtension extension) {
         var discovered = project.getProviders().of(ConformanceSources.class, spec -> {
             var parameters = spec.getParameters();
             parameters.getDirectory().set(extension.getSourceDirectory());
@@ -318,7 +322,7 @@ abstract class VerificationPlugin implements Plugin<Project> {
                     .getInferBindings()
                     .set(extension.getBindingPackage().map(ignored -> true).orElse(false));
         });
-        var empty = project.getProviders().provider(() -> new ConformanceSources.Discovery(List.of(), false));
+        var empty = project.getProviders().provider(() -> ConformanceSources.result(List.of(), List.of()));
         return extension.getGenerateBindings().flatMap(enabled -> enabled ? discovered : empty);
     }
 
@@ -353,15 +357,14 @@ abstract class VerificationPlugin implements Plugin<Project> {
             Project project,
             VerificationExtension extension,
             Provider<List<String>> commandLine,
-            Provider<ConformanceSources.Discovery> conformance) {
+            Provider<Boolean> hasExportableBindings) {
         project.getPluginManager()
                 .withPlugin(
                         "java",
                         ignored -> extension
                                 .getExportStates()
-                                .convention(conformance.zip(
-                                        commandLine,
-                                        (sources, command) -> sources.automaticExports() && command.isEmpty())));
+                                .convention(hasExportableBindings.zip(
+                                        commandLine, (hasBindings, command) -> hasBindings && command.isEmpty())));
     }
 
     private Configuration toolConfiguration(Project project, Supplier<String> defaultCoordinates) {
