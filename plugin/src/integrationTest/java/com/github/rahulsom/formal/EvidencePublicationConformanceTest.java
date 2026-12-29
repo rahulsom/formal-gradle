@@ -87,6 +87,8 @@ class EvidencePublicationConformanceTest {
             write("src/main/tlaplus/" + name + ".cfg", "INIT Init\nNEXT Next\nINVARIANT Valid\n");
         }
 
+        // Resolve JUnit without running TLC so the initial check and every replay share the offline cache key.
+        runner(false, "compileTestJava").build();
         assertThat(runner("test").build().task(":test").getOutcome()).isEqualTo(SUCCESS);
         assertPublished(expected.get("unchanged"));
         assertThat(runner("clean", "test").build().task(":tlc").getOutcome()).isEqualTo(FROM_CACHE);
@@ -151,8 +153,13 @@ class EvidencePublicationConformanceTest {
     }
 
     private GradleRunner runner(String... tasks) {
+        return runner(true, tasks);
+    }
+
+    private GradleRunner runner(boolean offline, String... tasks) {
         var arguments = new ArrayList<>(List.of(tasks));
-        arguments.addAll(List.of("--offline", "--build-cache", "--configuration-cache", "--max-workers=2"));
+        arguments.addAll(List.of("--build-cache", "--configuration-cache", "--max-workers=2"));
+        if (offline) arguments.add("--offline");
         return GradleRunner.create()
                 .withProjectDir(project.toFile())
                 .withPluginClasspath()
