@@ -2,6 +2,7 @@ package com.github.rahulsom.formal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -73,6 +75,23 @@ class TlaToolDistributionTest {
         var installed = installedFile(name);
         Files.writeString(installed, "damaged launcher");
         provision(distribution, archive, null, mirror.toUri().toString(), true);
+        assertThat(Files.readString(installed)).isEqualTo("verifier fixture");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"quint", "apalache"})
+    void repairsUnreadableInstalledFilesOffline(String name) throws Exception {
+        assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"));
+        var distribution = distribution(name);
+        var archive = fixture(distribution, directory.resolve("mirror"));
+        var base = "https://artifacts.example/tools";
+        provision(distribution, archive, checksum(archive), base, true);
+
+        var installed = installedFile(name);
+        Files.setPosixFilePermissions(installed, Set.of());
+        assumeTrue(!Files.isReadable(installed), "The current user can still read files without permissions");
+
+        provision(distribution, archive, null, base, true);
         assertThat(Files.readString(installed)).isEqualTo("verifier fixture");
     }
 

@@ -180,6 +180,7 @@ record TlaToolDistribution(String name, String classifier, String extension) {
                 if (Files.isDirectory(candidate, LinkOption.NOFOLLOW_LINKS)) {
                     if (!Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) return false;
                 } else if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS)
+                        || !Files.isReadable(current)
                         || Files.mismatch(candidate, current) != -1
                         || (Files.isExecutable(candidate) && !Files.isExecutable(current))) {
                     return false;
