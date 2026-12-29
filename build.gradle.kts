@@ -36,7 +36,7 @@ val supportsWaena = GradleVersion.current().baseVersion.let {
 }
 extra.set("supportsWaena", supportsWaena)
 if (supportsWaena) {
-    apply(plugin = libs.plugins.waena.root.get().pluginId)
+    plugins.apply(libs.plugins.waena.root.get().pluginId)
 }
 
 allprojects {
@@ -55,7 +55,7 @@ val ciTestRetries = providers.environmentVariable("CI")
 
 subprojects {
     plugins.withId("java") {
-        apply(plugin = libs.plugins.test.retry.get().pluginId)
+        plugins.apply(libs.plugins.test.retry.get().pluginId)
         tasks.withType<Test>().configureEach {
             extensions.configure<TestRetryTaskExtension> {
                 maxRetries.set(ciTestRetries)
