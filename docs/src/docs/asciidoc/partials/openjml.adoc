@@ -8,9 +8,7 @@ It also works alongside the other Formal Gradle plugins.
 
 [source,kotlin]
 ----
-plugins {
-    id("io.github.rahulsom.formal.openjml") version "VERSION"
-}
+include::{examples-dir}/tutorial-openjml.gradle.kts[tag=tutorial-openjml]
 ----
 
 Run `./gradlew openjmlCheck` to download OpenJML and statically verify contracts, or `./gradlew check` to include them with the project's other checks.

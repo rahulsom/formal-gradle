@@ -14,11 +14,11 @@
 |OpenJML | Main Java source set and separate `.jml` specifications | `openjmlCheck`, `openjmlRacCompile`, `openjmlRacRun` | OpenJML 21.0.29
 |===
 
-Run `./gradlew check` to run all applied verifiers, or run a language task individually.
+Run `./gradlew check` to run the primary verification tasks for the applied plugins, or run a language task individually.
 A task without matching files skips execution.
-Allium, Alloy, Lean, and custom launchers run in the specification's containing directory.
+Allium, Alloy, and custom launchers run in the specification's containing directory.
 Built-in TLC runs in the module's containing directory, including for scenarios grouped beneath that module.
-OpenJML runs in the project directory; only `openjmlCheck` participates in `check`.
+OpenJML runs in the project directory by default. Gradle's `check` runs static verification through `openjmlCheck`.
 See <<openjml>> for setup and <<openjml-reference>> for task settings.
 
 ==== Allium
@@ -112,15 +112,18 @@ Use an explicit `expect 0` on a `check` to fail verification when the analyzer f
 Use `expect 1` when you expect an instance.
 You can exclude helper modules from task discovery while continuing to import them in other models.
 
+[[lean-sources-and-tasks]]
+
 ==== Lean
 
-The Lean plugin checks every selected `*.lean` source with `leanCheck`.
-The plugin resolves Lean 4.37.1 for the current platform through `leanTool` and extracts the complete distribution under `build/tools/lean`.
-Use `lean { commandLine.set(listOf("/path/to/lean")) }` to bypass provisioning and use an installed executable.
-Select a release with `lean { version.set("4.36.0") }`, or replace `leanTool` with `lean.distribution("4.36.0")`.
-Each source runs in its containing directory and appends the source path to the launcher argument prefix.
+The Lean plugin checks selected `*.lean` sources and their local imports with `leanCheck`.
+Gradle resolves the archive for the current platform through `leanTool` and extracts the complete distribution under `build/tools/lean`.
+See <<_tool_versions,version selection>> and <<_local_launchers,local launcher setup>> to choose a different distribution or use an installed executable.
 Lean output is written to `build/reports/lean/<source-relative-path>/verification.log`.
-State exports and Java binding generation are not applicable to Lean sources.
-Managed Lean compilation builds local imports in dependency order, rejects `sorry` warnings, and runs with the source directory as its module root.
-Sources that map to the same module name, such as `A.B.lean` and `A/B.lean`, are rejected.
-Lean verification runs on every invocation because imported modules and environment settings may not be tracked by Gradle.
+See <<read-lean-cases-tutorial>> for an example that prints cases from Lean and uses them in Java tests.
+Managed Lean compilation runs from the source directory, uses it as the module root, and builds local imports in dependency order.
+It prepends the directory containing the newly compiled `.olean` files to the inherited `LEAN_PATH`, where Lean can resolve additional compiled modules.
+The managed launcher treats warnings as errors, including declarations that use `sorry`.
+The import resolver rejects cycles and sources that map to the same module name, such as `A.B.lean` and `A/B.lean`.
+With a custom launcher, the plugin runs each selected source from its containing directory and appends its path to the configured argument prefix.
+Lean verification with matching sources executes on every invocation.

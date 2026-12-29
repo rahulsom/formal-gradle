@@ -1,8 +1,8 @@
 === Configuration Reference
 
-The model verifier plugins create extensions named `allium`, `tlaplus`, `alloy`, or `lean`.
+The Allium, TLA+, Alloy, and Lean plugins create extensions named `allium`, `tlaplus`, `alloy`, and `lean` respectively.
 The Java contract verifier uses the separate <<openjml-reference,OpenJML extension and task properties>>.
-Configure its Gradle properties with `set(...)`; list properties also support `add(...)` and `addAll(...)`.
+Configure Gradle properties with `set(...)`; list properties also support `add(...)` and `addAll(...)`.
 Calling `set(...)` on a list replaces its defaults.
 Properties exposed by the shared extension only affect the verifiers listed below.
 
@@ -27,7 +27,7 @@ Custom patterns further restrict the language's files; they do not select files 
 |All
 |Empty list
 |Ant-style patterns removed from the included files.
-Excluded helper modules can still be imported by selected specifications.
+Excluded helper modules can still be imported by selected specifications, including during managed Lean compilation.
 
 |`commandLine`
 |All
@@ -72,7 +72,7 @@ For built-in verification, the directory must not be a symbolic link or overlap 
 Custom launchers own their export generation and cleanup.
 
 |`generateBindings`
-|All
+|Allium, TLC, and Alloy
 |`true`
 |Enables the binding generation task and its Java test source wiring.
 Set to `false` to stop generation and remove previously generated bindings on the next generation-task execution.
@@ -80,7 +80,7 @@ This does not disable verification.
 It disables automatic state exports, while an explicit `exportStates` setting remains in effect.
 
 |`bindingPackage`
-|All
+|Allium, TLC, and Alloy
 |Unset; schemas use a valid Java package from `project.group`, otherwise `formal.generated.<language>`
 |Overrides the package used by schemas and opts into binding discovery from selected specifications without schemas.
 A package declared in a sibling `.bindings` schema takes precedence.
@@ -134,15 +134,15 @@ Setting this property alone does not register or change an artifact repository.
 
 |`version`
 |`lean`
-|`4.37.1`
+|The `formal.lean.version` Gradle property, otherwise `4.37.1`
 |Lean release version resolved for `leanTool`.
 Use `lean.distribution(version)` to create the platform-specific dependency notation.
 
 |`downloadBaseUrl`
 |`lean`
-|Lean 4 GitHub releases
-|Base URL associated with Lean distribution resolution.
-`lean.repository(url)` registers the mirror and sets this property.
+|The `formal.lean.downloadBaseUrl` Gradle property, otherwise the Lean 4 GitHub Releases URL
+|Base URL recorded on the extension.
+`lean.repository(url)` registers the artifact mirror and sets this property. Assigning the extension property alone leaves Gradle's repositories as configured.
 |===
 
 This example pins the default TLC 1.7.4 JAR and runs both JVM verifiers with a 256 MB heap.
@@ -159,7 +159,8 @@ include::{examples-dir}/runtime-options.gradle.kts[tag=runtime-options]
 `repository(url)` registers an HTTPS or `file:` mirror; both helpers use exclusive content filters for the tool's coordinates.
 Call a helper once during project configuration.
 For settings-owned repositories, declare repositories in `settings.gradle.kts` instead.
-Applying a plugin does not register repositories automatically.
+Applying an Allium, TLA+, Alloy, or Lean plugin leaves repository registration to the consuming build.
+OpenJML resolves its tool separately through <<openjml-distribution,its release downloader>>.
 
 [cols="1,2,2",options="header"]
 |===
@@ -191,7 +192,7 @@ Declaring a dependency replaces the default dependency for that configuration.
 `allium.distribution(version)` accepts a release version without the leading `v` and returns coordinates with the running platform's classifier and archive extension.
 Allium provisioning requires a release version from module coordinates; use `commandLine` for an already installed executable.
 Local JAR file dependencies work for TLC and Alloy.
-Lean resolves the Lean 4 release through `leanTool`; custom launchers can still use `lean.commandLine`.
+Lean also accepts a local ZIP file on `leanTool` and uses the configured `lean.version` for that file dependency.
 `tlapsVersion` selects the default TLAPS distribution and local-launcher protocol, defaulting to `"1.6.0-pre"`.
 Use `"1.5.0"` for the older Linux x86-64 release, whose upstream tag is `"202210041448"`.
 For TLAPS, `tlapsCommandLine` defaults to an empty list, enabling automatic provisioning.
@@ -200,17 +201,18 @@ With settings-owned repositories, set `tlapsDownloadBaseUrl` or the `formal.tlap
 `tlapsToolSha256` optionally pins the archive digest instead of retrieving it from release metadata or a mirror.
 Use `toolSha256` to pin them when needed; a versionless local TLC JAR does not receive the default release's checksum pin.
 
-The internal `formalVerificationSupport` configuration adds the support library to Java `testImplementation` with the plugin version as a preference.
+The Allium, TLA+, Alloy, and Lean plugins use the internal `formalVerificationSupport` configuration to add the support library to Java `testImplementation`, with the plugin version as a preference.
 An explicit `testImplementation` dependency version overrides that preference.
 The verifier distributions remain separate from application classpaths.
 
 ==== Task configuration
 
-The plugins register `alliumCheck`, `alliumAnalyse`, `alliumPlan`, `alliumParse`, `tlc`, and `alloyCheck` as `VerificationTask` tasks.
-`alliumCheck`, `tlc`, and `alloyCheck` are dependencies of `check` when their plugins are applied.
+The plugins register `alliumCheck`, `alliumAnalyse`, `alliumPlan`, `alliumParse`, `tlc`, `alloyCheck`, and `leanCheck` as `VerificationTask` tasks.
+`alliumCheck`, `tlc`, `alloyCheck`, and `leanCheck` are dependencies of `check` when their plugins are applied.
 The additional Allium tasks are opt-in.
-Tasks with matching specifications rerun verification on each invocation; they do not reuse build-cache results.
+See <<_reports>> for the conditions under which tasks reuse results.
 Tasks without specifications skip execution, with previous built-in exports cleaned up when necessary.
+See <<openjml-reference>> for OpenJML's task types and lifecycle wiring.
 
 Configure source selection and verification policy on the extension.
 The task also exposes output and provisioning locations that have no extension counterpart:
@@ -228,7 +230,7 @@ Must not be a symbolic link or overlap the built-in export root.
 
 |`toolDirectory`
 |`build/tools/<language>`
-|Cache root for checksum-verified, extracted Allium launchers, with one subdirectory per release.
+|Cache root for extracted Allium and Lean distributions, organized by release.
 TLC and Alloy launch their resolved JARs directly and do not use this directory.
 
 |`verifyAlliumSnapshots`
@@ -252,10 +254,10 @@ Other task properties are normally supplied by the plugin:
 * The additional Allium tasks default `exportStates` to `false` and use `build/formal/<task>` for their own export directories.
 * `specifications` contains the language files selected by the extension's include and exclude patterns.
   `modelFiles` tracks the source tree, including imported modules and export plans.
-* `tool` identifies Allium, TLC, or Alloy.
+* `tool` identifies Allium, TLC, Alloy, or Lean.
   `toolFile` and `toolVersion` come from the resolved tool dependency and remain unset when provisioning is unnecessary.
   Each task's effective `commandLine`, including task-level overrides, determines whether its tool dependency is resolved.
-  File dependencies have an empty version.
+  For a Lean file dependency, `toolVersion` uses the configured Lean version. Other file dependencies have an empty version.
 * `offline` reflects Gradle's `--offline` option and prevents network checksum retrieval while allowing verified cached Allium launchers and file mirrors.
 * `runnerClasspath` points to the plugin's isolated Alloy runner code and is combined with the resolved Alloy distribution when expectations or exports are enabled.
 
@@ -278,6 +280,11 @@ Use `allium.repository(url)` to configure both values through a project-owned re
 It is removed from the environment of launched verifier processes.
 It does not configure Gradle artifact repository credentials.
 
+`formal.lean.version` supplies the default Lean release version.
+`formal.lean.downloadBaseUrl` sets the artifact URL in the settings-owned repository example.
+Managed Lean adds its compiled local modules to the inherited `LEAN_PATH`.
+
 `--offline` requires cached verifier artifacts or local repositories.
 For Allium, an extracted launcher must also have a valid checksum receipt, or the archive must be verifiable through a local mirror.
+OpenJML uses its own <<openjml-distribution,verified archive cache>>.
 Use `--continue` when you want other language tasks to run after one verifier fails.

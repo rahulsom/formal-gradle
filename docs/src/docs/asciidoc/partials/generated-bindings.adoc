@@ -2,7 +2,7 @@
 
 === Generate Java state bindings
 
-Add a sibling `.bindings` schema to generate Java test bindings with a package derived from your project group.
+For Allium, TLA+, and Alloy models, add a sibling `.bindings` schema to generate Java test bindings with a package derived from your project group.
 Java projects automatically export states for those bindings when the selected models support exports.
 TLC requires a primary configuration and sibling module; Allium and Alloy require export plans, with a plan for every selected Allium specification.
 

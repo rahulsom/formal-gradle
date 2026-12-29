@@ -62,6 +62,8 @@ Unavailable runtime-only artifacts do not prevent static checking; running the a
 Each compiler requires only its own configured source producers and compile dependencies.
 ESC and RAC operate on Java contracts directly and do not generate model-state exports or conformance bindings.
 
+[[openjml-distribution]]
+
 ==== Platforms and distribution caching
 
 Managed releases support macOS on ARM64 and x86-64, Linux on ARM64 and x86-64, and Windows on x86-64.

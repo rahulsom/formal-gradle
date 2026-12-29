@@ -10,6 +10,5 @@ Replace `VERSION` with the release version from the link:https://plugins.gradle.
 include::{examples-dir}/apply-plugins.gradle.kts[tag=apply-plugins]
 ----
 
-See <<configure-repositories>> before running a verifier.
-For Java contracts, apply `io.github.rahulsom.formal.openjml`; the plugin manages its OpenJML JDK automatically as described in <<openjml>>.
-For Lean, apply `io.github.rahulsom.formal.lean`; `leanCheck` downloads and extracts Lean 4.37.1 by default.
+For Allium, TLA+, Alloy, and Lean, see <<configure-repositories>> before running a verifier.
+For JML contracts, the OpenJML plugin applies Gradle's Java plugin and <<openjml,manages its own JDK and solvers>>.

@@ -1,9 +1,8 @@
 [[verification-scope]]
 
-=== What bounded verification establishes
+=== What verification establishes
 
-The guarantees depend on the language, selected model, configured domain, and execution mode.
-A passing build provides evidence within those bounds.
+The guarantees depend on the language, the statements being checked, and the assumptions under which they are checked.
 
 * TLC explores the reachable states of the configured model.
   The chosen constants, invariants, and model domain determine what it can establish.
@@ -12,6 +11,11 @@ A passing build provides evidence within those bounds.
 * Allium export plans enable a restricted finite snapshot evaluator.
   It enumerates the declared input domain and checks its supported rules and invariants.
   It does not model event sequences, concurrency, or temporal behavior, and is not a general Allium interpreter or an upstream Allium verification guarantee.
+* Lean checks proofs of the stated theorems relative to their hypotheses and any axioms they depend on.
+  The managed check treats a declaration that uses `sorry` as an error.
+* OpenJML's static checker attempts to prove obligations from the selected Java code and JML contracts.
+  The result depends on the stated preconditions, the contracts of called methods, and the checker options.
+  Runtime assertion checking covers the executable assertions reached by the instrumented run.
 
 Expected-counterexample scenarios provide evidence that a particular invariant can be violated.
 They are useful for checking that a model detects a deliberately introduced fault.

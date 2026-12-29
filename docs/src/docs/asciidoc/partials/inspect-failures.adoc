@@ -3,11 +3,17 @@
 === Investigate a verification failure
 
 Open the `verification.log` path printed by the failing task.
-Use <<_reports>> to locate additional Alloy witnesses or Allium command reports.
+Use <<_reports>> to locate verifier logs and other outputs.
 
-Run the failing language task directly while investigating: `./gradlew tlc`, `./gradlew alloyCheck`, or `./gradlew alliumCheck`.
+Run the failing task directly while investigating. For example, run `./gradlew leanCheck` for a Lean proof or `./gradlew openjmlCheck` for a Java contract.
 Use `./gradlew check --continue` to collect failures from the other language tasks in the same build.
 
 For TLC, check whether the configuration is ordinary or ends in `.counterexample.cfg`.
 An ordinary configuration must succeed; an expected-counterexample configuration must violate its one named invariant.
 For Alloy expectations and Allium JSON acceptance rules, consult <<_alloy_command_expectations_and_exports>> and <<_allium_diagnostics>>.
+
+For Lean, start with the first failing module. A failed import can also produce errors in downstream modules.
+If Lean cannot find an external module, check that its compiled files are available on `LEAN_PATH`.
+
+For OpenJML static checking, open `build/reports/openjmlCheck/verification.log` and follow the locations in the diagnostic to the failed proof obligation.
+For runtime assertion checking, inspect `build/reports/openjmlRacRun/verification.log` even after a successful build. The application can exit zero after OpenJML reports a violation.

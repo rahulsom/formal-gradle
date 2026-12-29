@@ -5,6 +5,7 @@
 The plugin appends the following arguments to custom prefixes:
 
 * Allium receives the specification path as one argument.
+* Lean receives the source file path as one argument. The launcher manages import resolution, module compilation order, and whether warnings fail the check.
 * Alloy receives `-o`, the specification's `results` report directory, and the specification path.
 * TLC receives `-noGenerateSpecTE` and `-noGenerateSpecTEBin`, followed by `-metadir`, the specification's `states` report directory, `-config`, the configuration filename, and the associated module filename.
 
@@ -14,5 +15,5 @@ Every custom process must exit zero to pass, including TLC counterexample scenar
 `exportCounterexamples` is rejected with a custom launcher.
 
 Custom launchers own their export directories, and verification leaves existing custom exports intact.
-Enabling `exportStates` still exposes the export directory to the Java `test` task, but the custom launcher must produce the files itself.
+Enabling `exportStates` still exposes the export directory to the Java `test` task. The custom launcher must produce those files.
 For a separate export-producing task, declare the Java test dependency explicitly.
