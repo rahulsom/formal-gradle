@@ -2,8 +2,11 @@ package com.github.rahulsom.formal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.gradle.testkit.runner.TaskOutcome.FAILED;
+import static org.gradle.testkit.runner.TaskOutcome.FROM_CACHE;
+import static org.gradle.testkit.runner.TaskOutcome.NO_SOURCE;
 import static org.gradle.testkit.runner.TaskOutcome.SUCCESS;
 
+import io.github.rahulsom.formal.support.StateTable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -146,8 +149,7 @@ class LeanIntegrationTest {
                 .replace("plugins {", "plugins {\n    java");
         write(
                 "build.gradle.kts",
-                build + resource("/examples/tutorial-lean-conformance.gradle.kts")
-                        + "\nconfigurations.named(\"formalVerificationSupport\") { dependencies.clear() }\n");
+                build + resource("/examples/tutorial-lean-conformance.gradle.kts") + checkoutSupportLibrary());
 
         writeTutorialModule("Discount.lean");
         var proof = writeTutorialModule("DiscountProof.lean");
@@ -164,7 +166,8 @@ class LeanIntegrationTest {
                 .contains("declaration uses", "sorry");
         Files.writeString(proof, completeProof);
 
-        writeTutorialModule("DiscountCases.lean");
+        var cases = writeTutorialModule("DiscountCases.lean");
+        writeTutorialModule("DiscountCases.bindings");
         var implementation =
                 write("src/main/java/sample/DiscountPolicy.java", resource("/verifiers/lean/DiscountPolicy.java"));
         write(
@@ -173,15 +176,27 @@ class LeanIntegrationTest {
         var test = runner(environment, List.of("test", "--configuration-cache", "--max-workers=2"));
         var passing = test.build();
         assertThat(passing.task(":leanCheck").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(passing.task(":generateLeanBindings").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(passing.task(":compileTestJava").getOutcome()).isEqualTo(SUCCESS);
         assertThat(passing.task(":test").getOutcome()).isEqualTo(SUCCESS);
-        var report = project.resolve("build/reports/lean/DiscountCases.lean/verification.log");
-        assertThat(Files.readAllLines(report))
+        assertThat(project.resolve("build/generated/sources/lean/test/java/sample/DiscountCase.java"))
+                .content()
+                .contains(
+                        "record DiscountCase(int subtotalCents, boolean member, int discountCents)",
+                        "StateTable.stream(\"lean\", \"DiscountCases.lean\"");
+        assertThat(Files.readAllLines(project.resolve("build/reports/lean/DiscountCases.lean/verification.log")))
                 .hasSize(17)
-                .contains("4999\ttrue\t0", "5000\ttrue\t500", "14999\ttrue\t1499", "15010\ttrue\t1500");
-        assertThat(Files.readAllLines(project.resolve("build/resources/test/discount-cases.tsv")))
-                .isEqualTo(Files.readAllLines(report));
+                .contains("4999\tTRUE\t0", "5000\tTRUE\t500", "14999\tTRUE\t1499", "15010\tTRUE\t1500");
         var junitReport = project.resolve("build/test-results/test/TEST-sample.DiscountConformanceTest.xml");
         assertThat(junitReport).content().contains("tests=\"1\"", "failures=\"0\"");
+
+        var correctCases = Files.readString(cases);
+        Files.writeString(cases, correctCases.replace("{discountCents subtotalCents member}", "0"));
+        var changedCases = test.buildAndFail();
+        assertThat(changedCases.task(":generateLeanBindings").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(changedCases.task(":test").getOutcome()).isEqualTo(FAILED);
+        assertThat(junitReport).content().contains("expected:&lt;0&gt; but was:&lt;500&gt;");
+        Files.writeString(cases, correctCases);
 
         var correctImplementation = Files.readString(implementation);
         Files.writeString(
@@ -193,6 +208,57 @@ class LeanIntegrationTest {
 
         Files.writeString(implementation, correctImplementation);
         assertThat(test.build().task(":test").getOutcome()).isEqualTo(SUCCESS);
+    }
+
+    @Test
+    void discoversSiblingLeanBindingsAndRemovesStaleSources() throws IOException {
+        write("settings.gradle.kts", "rootProject.name = \"lean-bindings\"\n");
+        write("build.gradle.kts", """
+                plugins {
+                    id("io.github.rahulsom.formal.lean")
+                    java
+                }
+                lean {
+                    bindingPackage.set("sample")
+                    commandLine.set(listOf("cat"))
+                    excludes.add("Excluded.lean")
+                }
+                """ + checkoutSupportLibrary());
+        var source = write("src/main/lean/examples/Example.lean", "input\tvalue\ntrue\t1\n");
+        write("src/main/lean/Proof.lean", "Proof completed.\n");
+        write("src/main/lean/Excluded.lean", "Excluded output.\n");
+        write("src/main/lean/Excluded.bindings", "value int\n");
+        write("src/main/lean/Orphan.bindings", "value int\n");
+        var environment = new HashMap<>(System.getenv());
+        var compile = runner(environment, "compileTestJava");
+        var withoutBindings = compile.build();
+        assertThat(withoutBindings.task(":leanCheck")).isNull();
+        assertThat(withoutBindings.task(":generateLeanBindings").getOutcome()).isEqualTo(NO_SOURCE);
+
+        var schema = write("src/main/lean/examples/Example.bindings", "value int\n");
+        var compiled = compile.build();
+        assertThat(compiled.task(":generateLeanBindings").getOutcome()).isIn(SUCCESS, FROM_CACHE);
+        assertThat(compiled.task(":compileTestJava").getOutcome()).isIn(SUCCESS, FROM_CACHE);
+        var generated = project.resolve("build/generated/sources/lean/test/java/sample/ExampleState.java");
+        assertThat(generated).content().contains("record ExampleState(int value)");
+
+        assertThat(compile.build().getOutput()).contains("Reusing configuration cache.");
+
+        Files.writeString(schema, "missing int\n");
+        assertThat(runner(environment, "generateLeanBindings").buildAndFail().getOutput())
+                .contains("Invalid model columns: [input, value]; expected [missing]");
+        Files.writeString(schema, "value int\n");
+
+        Files.writeString(source, "");
+        assertThat(runner(environment, "generateLeanBindings").buildAndFail().getOutput())
+                .contains("No case data in the Lean report for examples/Example.lean");
+
+        Files.delete(schema);
+        var removed = compile.build();
+        assertThat(removed.task(":leanCheck")).isNull();
+        assertThat(removed.task(":generateLeanBindings").getOutcome()).isIn(SUCCESS, NO_SOURCE);
+        assertThat(generated).doesNotExist();
+        assertThat(compile.build().task(":generateLeanBindings").getOutcome()).isEqualTo(NO_SOURCE);
     }
 
     @Test
@@ -270,6 +336,15 @@ class LeanIntegrationTest {
 
     private Path writeTutorialModule(String name) throws IOException {
         return write("src/main/lean/" + name, resource("/verifiers/lean/" + name));
+    }
+
+    private static String checkoutSupportLibrary() {
+        var support = StateTable.class.getProtectionDomain().getCodeSource().getLocation();
+        return """
+
+                configurations.named("formalVerificationSupport") { dependencies.clear() }
+                dependencies { testImplementation(files(uri("%s"))) }
+                """.formatted(support);
     }
 
     private String resource(String name) throws IOException {

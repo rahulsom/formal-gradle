@@ -11,7 +11,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
- * Reads header-based TSV state tables, including those exported from Alloy and Allium.
+ * Reads header-based TSV tables, including Alloy and Allium states and Lean cases.
  * Cells retain their text, including empty trailing cells; literal tabs and newlines inside cells are unsupported.
  */
 public final class StateTable {
@@ -54,8 +54,8 @@ public final class StateTable {
     }
 
     /**
-     * Opens a typed stream from a source-relative Alloy or Allium specification. Close it after use.
-     * @param language {@code alloy} or {@code allium}
+     * Opens a typed stream from a source-relative Alloy, Allium, or Lean specification. Close it after use.
+     * @param language {@code alloy}, {@code allium}, or {@code lean}
      * @param specification a source-relative specification path
      * @param requiredColumns columns that the header must contain
      * @param binding the typed row mapper
@@ -67,6 +67,7 @@ public final class StateTable {
         String extension = switch (language) {
             case "alloy" -> ".als";
             case "allium" -> ".allium";
+            case "lean" -> ".lean";
             default -> throw new IllegalArgumentException("Unsupported state table language: " + language);
         };
         Path relative = Path.of(specification);
@@ -77,9 +78,10 @@ public final class StateTable {
             throw new IllegalArgumentException("Expected a source-relative " + extension + " path: " + specification);
         }
         String name = relative.getFileName().toString();
-        Path table = StateExports.directory(language)
-                .resolve(
-                        relative.resolveSibling(name.substring(0, name.length() - extension.length()) + ".states.tsv"));
+        Path tablePath = language.equals("lean")
+                ? relative.resolve("verification.log")
+                : relative.resolveSibling(name.substring(0, name.length() - extension.length()) + ".states.tsv");
+        Path table = StateExports.directory(language).resolve(tablePath);
         return stream(table, requiredColumns, binding);
     }
 

@@ -15,6 +15,7 @@ import org.intellij.lang.annotations.Language;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class StateBindingsTest {
@@ -44,6 +45,61 @@ class StateBindingsTest {
     }
 
     @Test
+    void rejectsRecordNamesThatShadowTheJavaPackage() {
+        assertThat(catchThrowable(() -> generate("""
+            record java
+            phase enum IllegalArgumentException READY=ready
+            """)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Reserved record name java");
+    }
+
+    @Test
+    void rejectsTypesThatShadowTheSupportPackage() {
+        assertThat(catchThrowable(() -> generate("record io\nphase enum TlcState READY=ready")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Reserved record name io");
+        assertThat(catchThrowable(() -> generate("record TlcState\nphase enum io READY=ready")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Duplicate or reserved enum io");
+    }
+
+    @ParameterizedTest
+    @EnumSource(StateBindings.Format.class)
+    void rejectsFieldsThatShadowTheQualifiedSupportReader(StateBindings.Format format) {
+        var name = format.reader.getSimpleName();
+        assertThat(catchThrowable(() -> generate(format, "record " + name + "\nio int")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Field io is reserved in record " + name);
+    }
+
+    @Test
+    void rejectsGeneratedTypesThatDisplaceSupportClasses() throws IOException {
+        var schema = Files.writeString(directory.resolve("Stock.bindings"), """
+            package io.github.rahulsom.formal.support
+            record TlcStates
+            count int
+            """);
+        assertThat(catchThrowable(() -> StateBindings.generate(
+                        StateBindings.Format.TLC,
+                        directory,
+                        directory.resolve("generated"),
+                        List.of(schema),
+                        null,
+                        null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(
+                        "Generated type io.github.rahulsom.formal.support.TlcStates conflicts with a verifier support class");
+    }
+
+    @Test
+    void rejectsJavaFieldsInListRecords() {
+        assertThat(catchThrowable(() -> generate("record List\njava int")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Field java is reserved in record List");
+    }
+
+    @Test
     void separatesTheGeneratedHeaderFromThePackage() throws Exception {
         assertThat(Files.readString(generate("count int")))
                 .startsWith("// Generated from verifier sources.\n\npackage sample;\n");
@@ -57,10 +113,66 @@ class StateBindingsTest {
         assertThat(Files.readString(companion)).contains(" matching(").doesNotContain(" all()", " done()");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"StockSnapshot", "Stream", "filter"})
+    void namesTheTlcRecordAndItsCaseSelectionTypeWhileInferringFields(String name) throws Exception {
+        writeTlaModel(directory.resolve("Stock.tla"), """
+            ---- MODULE Stock ----
+            EXTENDS Naturals
+            VARIABLE count
+            TypeOK == count \\in Nat
+            ====
+            """);
+        var defaultRecord = generate("record " + name);
+        var record = defaultRecord.resolveSibling(name + ".java");
+        var companion = record.resolveSibling("StockCases.java");
+        assertThat(defaultRecord).doesNotExist();
+        assertThat(record).content().contains("record " + name + "(int count)");
+        assertThat(companion).content().contains(name + "::bindState");
+        assertCompiles(record, companion);
+    }
+
     @Test
     void compilesEnumMappingsWithNamesThatCouldShadowGeneratedCode() throws Exception {
         var source = generate("phase enum IllegalArgumentException value=ready _value=waiting");
         assertCompiles(source);
+    }
+
+    @ParameterizedTest
+    @EnumSource(StateBindings.Format.class)
+    void compilesEnumsNamedAfterTheStateParameter(StateBindings.Format format) throws Exception {
+        Files.writeString(directory.resolve("Stock.export"), "output first first\noutput second second\n");
+        var report = Files.createDirectories(directory.resolve("reports/Stock.lean"));
+        Files.writeString(report.resolve("verification.log"), "first\tsecond\nready\t[\"ready\"]\n");
+        var record = generate(format, """
+            first enum state READY=ready
+            second enum[] _state READY=ready
+            """);
+        if (format == StateBindings.Format.TLC) {
+            assertCompiles(record, record.resolveSibling("StockCases.java"));
+        } else {
+            assertCompiles(record);
+        }
+    }
+
+    @Test
+    void compilesBindingsAlongsideRecordsNamedAfterJavaTypes() throws Exception {
+        var schemas = new java.util.ArrayList<Path>();
+        schemas.add(Files.writeString(directory.resolve("Stock.bindings"), """
+            package sample
+            label string
+            counts int[]
+            phase enum Phase READY=ready
+            """));
+        for (var name : List.of("String", "Integer", "IllegalArgumentException")) {
+            schemas.add(Files.writeString(
+                    directory.resolve(name + "Schema.bindings"), "package sample\nrecord " + name + "\nvalue int\n"));
+        }
+        var output = directory.resolve("generated");
+        StateBindings.generate(StateBindings.Format.TLC, directory, output, schemas, null, null);
+        try (var sources = Files.list(output.resolve("sample"))) {
+            assertCompiles(sources.toArray(Path[]::new));
+        }
     }
 
     @Test
@@ -146,9 +258,13 @@ class StateBindingsTest {
     }
 
     private Path generate(String fields) throws Exception {
+        return generate(StateBindings.Format.TLC, fields);
+    }
+
+    private Path generate(StateBindings.Format format, String fields) throws Exception {
         var schema = Files.writeString(directory.resolve("Stock.bindings"), "package sample\n" + fields + "\n");
         var output = directory.resolve("generated");
-        StateBindings.generate(StateBindings.Format.TLC, directory, output, List.of(schema), List.of(), null);
+        StateBindings.generate(format, directory, output, List.of(schema), null, directory.resolve("reports"));
         return output.resolve("sample/StockState.java");
     }
 

@@ -69,7 +69,12 @@ class VerificationPluginDefaultsTest {
                 .containsExactly(
                         projectDirectory.resolve("src/main/lean/Passing.lean").toString());
         assertThat(check.getTaskDependencies().getDependencies(check)).anyMatch(dependency -> dependency == task);
-        assertThat(project.getTasks().findByName("generateLeanBindings")).isNull();
+        var bindings = project.getTasks()
+                .named("generateLeanBindings", StateBindingsTask.class)
+                .get();
+        assertThat(bindings.getFormat().get()).isEqualTo(StateBindings.Format.LEAN);
+        assertThat(bindings.getBindingFiles().getFiles()).isEmpty();
+        assertThat(bindings.getTaskDependencies().getDependencies(bindings)).isEmpty();
     }
 
     @ParameterizedTest

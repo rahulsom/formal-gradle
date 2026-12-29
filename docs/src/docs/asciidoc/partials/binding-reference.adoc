@@ -22,7 +22,7 @@ Use an optional sibling schema such as `inventory/Stock.bindings` to select fiel
 A field name by itself keeps the inferred type.
 A schema can override the configured Java package.
 Without a schema package or explicit `bindingPackage`, generation uses `project.group` when it is a valid Java package.
-Otherwise it uses `formal.generated.<language>`, where the language is `allium`, `tlaplus`, or `alloy`.
+Otherwise it uses `formal.generated.<language>`, where the language is `allium`, `tlaplus`, `alloy`, or `lean`.
 A field-only schema therefore needs no package configuration.
 
 [source,formalbindings]
@@ -31,9 +31,12 @@ include::{verifiers-dir}/Stock.bindings[tag=binding-schema]
 ----
 
 The optional first line declares the Java package.
-Each following line selects an exported variable or column.
+An optional `record ClassName` line names the generated Java record. Put it before the fields and after the package declaration, if present.
+By default, the record name is the model file stem followed by `State`.
+The names `java` and `io` are reserved for package references in generated code and cannot name records or enums.
+Each field line selects an exported variable or column.
 A type on that line overrides inference.
-A schema that only declares a package infers all fields.
+For Alloy, Allium, and TLC, a schema with no field lines infers all fields.
 Unsupported or ambiguous fields require an explicit type.
 Supported types are `int`, `boolean`, `string`, `int[]`, `string[]`, `enum`, and `enum[]`.
 The tuple types produce immutable Java lists, including empty tuples.
@@ -41,13 +44,14 @@ Enum fields declare a Java enum name followed by one or more `JAVA_CONSTANT=expo
 Use the decoded TLC string or the TSV value after export formatting.
 Blank lines and lines beginning with `#` are ignored.
 
-`generateTlcBindings`, `generateAlliumBindings`, and `generateAlloyBindings` each produce a record named after the model with a `State` suffix.
-They add the generated sources to the standard Java test source set.
+The binding generation tasks add the generated records to the standard Java test source set.
+For a selected Lean file, a sibling `.bindings` schema opts it into `generateLeanBindings` and declares an explicit type for each selected column.
+The task validates the TSV printed by Lean and generates the record in the same test source set.
 For Allium and Alloy, generation validates schema fields against the sibling `.export` plan, using the column names emitted in the table header.
 A schema can select a subset of the exported columns.
 TSV list fields are decoded from JSON arrays, and Boolean fields use `TRUE` and `FALSE`.
 The generation tasks run before test compilation.
-The verifiers run through the existing test export dependencies.
+Lean runs before binding generation. Allium, Alloy, and TLC run through the test export dependencies.
 
 [source,java]
 ----
@@ -56,7 +60,8 @@ include::{verifiers-dir}/StockTest.java[tag=binding-stream,indent=0]
 
 This table example selects the `accepted`, `contents`, and `label` fields in its binding schema.
 Use `StockState.stream()` to read every state.
-The generated TLC companion, such as `StockCases`, provides `matching(...)` to filter on raw TLC variables, including variables the record omits.
+The generated TLC companion is named after the module with a `Cases` suffix, such as `StockCases`.
+Its `matching(...)` method filters on raw TLC variables and returns the generated record type.
 For example, if your model uses a Boolean `done` flag, select it explicitly and use `distinct()` to keep one copy of each record.
 The second selection filters on a raw integer variable named `record`.
 
@@ -68,6 +73,7 @@ include::{verifiers-dir}/StockCasesTest.java[tags=tlc-matching;tlc-matching-inte
 The companion uses the standard TLC state dump produced by `exportStates`.
 
 The reader resolves `inventory/Stock.states.dump` for TLC or `inventory/Stock.states.tsv` for Allium and Alloy under the configured export directory.
+For Lean it resolves `inventory/Stock.lean/verification.log` under the Lean report directory.
 It checks the declared variables or columns and decodes their types as rows are consumed.
 Custom bindings can call `TlcStates.stream(module, requiredVariables, binding)` or `StateTable.stream(language, specification, requiredColumns, binding)`.
 Both also accept an explicit `Path` through their three-argument overloads.

@@ -72,7 +72,7 @@ For built-in verification, the directory must not be a symbolic link or overlap 
 Custom launchers own their export generation and cleanup.
 
 |`generateBindings`
-|Allium, TLC, and Alloy
+|Allium, TLC, Alloy, and Lean
 |`true`
 |Enables the binding generation task and its Java test source wiring.
 Set to `false` to stop generation and remove previously generated bindings on the next generation-task execution.
@@ -80,9 +80,10 @@ This does not disable verification.
 It disables automatic state exports, while an explicit `exportStates` setting remains in effect.
 
 |`bindingPackage`
-|Allium, TLC, and Alloy
+|Allium, TLC, Alloy, and Lean
 |Unset; schemas use a valid Java package from `project.group`, otherwise `formal.generated.<language>`
-|Overrides the package used by schemas and opts into binding discovery from selected specifications without schemas.
+|Overrides the package used by schemas.
+For Allium, TLC, and Alloy it also opts into binding discovery from selected specifications without schemas.
 A package declared in a sibling `.bindings` schema takes precedence.
 Group-derived package components follow the same identifier restrictions as binding schemas.
 Use language-specific overrides when models would otherwise produce the same Java class names.
@@ -261,14 +262,18 @@ Other task properties are normally supplied by the plugin:
 * `offline` reflects Gradle's `--offline` option and prevents network checksum retrieval while allowing verified cached Allium launchers and file mirrors.
 * `runnerClasspath` points to the plugin's isolated Alloy runner code and is combined with the resolved Alloy distribution when expectations or exports are enabled.
 
-The binding generation tasks write to the following directories and add them to the standard Java test source set:
+The `StateBindingsTask` tasks write to the following directories and add them to the standard Java test source set:
 
 * `generateTlcBindings`: `build/generated/sources/tlc/test/java`.
 * `generateAlliumBindings`: `build/generated/sources/allium/test/java`.
 * `generateAlloyBindings`: `build/generated/sources/alloy/test/java`.
+* `generateLeanBindings`: `build/generated/sources/lean/test/java`.
 
-These generation tasks are configured through `generateBindings`, `bindingPackage`, source selection, and sibling schema/export files.
-Generation does not execute a verifier; exported-state dependencies are handled separately by the Java `test` task.
+Allium, TLC, and Alloy generation tasks use `generateBindings`, `bindingPackage`, source selection, and sibling schema/export files.
+The Java `test` task handles their exported-state dependencies.
+For Lean, sibling `.bindings` schemas opt selected `.lean` files into binding generation.
+When at least one selected file has a schema, generation runs `leanCheck` to validate the case tables before test compilation.
+When discovery finds no explicit or inferred bindings, Gradle skips generation and cleans up the task's previous generated sources.
 
 ==== Gradle properties and environment
 

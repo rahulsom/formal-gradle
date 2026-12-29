@@ -19,8 +19,8 @@ public abstract class VerifierSources implements ValueSource<Boolean, VerifierSo
     /** Creates a value source whose parameters are supplied by Gradle. */
     public VerifierSources() {}
 
-    /** Defines the source selection and runnable-model requirements used to decide whether a tool is needed. */
-    public interface Parameters extends ValueSourceParameters {
+    /** Defines the source selection shared by verification and conformance discovery. */
+    public interface SelectionParameters extends ValueSourceParameters {
         /**
          * Returns the root against which all source patterns are evaluated.
          *
@@ -48,7 +48,10 @@ public abstract class VerifierSources implements ValueSource<Boolean, VerifierSo
          * @return the extension's exclude patterns
          */
         ListProperty<String> getExcludes();
+    }
 
+    /** Adds the runnable-model requirements used to decide whether a tool is needed. */
+    public interface Parameters extends SelectionParameters {
         /**
          * Controls whether a selected configuration needs a same-named sibling {@code .tla} module to be runnable.
          *

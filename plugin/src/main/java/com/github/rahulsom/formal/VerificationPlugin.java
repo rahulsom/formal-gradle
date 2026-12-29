@@ -17,10 +17,11 @@ import org.gradle.api.artifacts.result.ResolvedArtifactResult;
 import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
-import org.gradle.api.file.FileTree;
+import org.gradle.api.file.Directory;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.PathSensitivity;
+import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
@@ -189,22 +190,36 @@ abstract class VerificationPlugin implements Plugin<Project> {
                     .convention(project.getLayout().getBuildDirectory().dir("reports/" + name));
         };
         var verify = project.getTasks().register(taskName, VerificationTask.class, configureVerifier);
-        configureAutomaticExports(project, extension, verify.flatMap(VerificationTask::getCommandLine));
+        var conformance = conformanceSources(project, extension);
+        if (tool != VerificationTask.Tool.LEAN) {
+            configureAutomaticExports(
+                    project, extension, verify.flatMap(VerificationTask::getCommandLine), conformance);
+        }
         if (tool == VerificationTask.Tool.ALLIUM) {
             registerAlliumCommands(project, configureVerifier);
         }
 
-        var exportDirectory = verify.flatMap(VerificationTask::getExportDirectory);
-        var exportFiles = project.files(exportDirectory)
-                .getAsFileTree()
-                .matching(patterns -> patterns.include("**/*.dump", "**/*.tsv"));
+        var exportDirectory = tool == VerificationTask.Tool.LEAN
+                ? verify.flatMap(VerificationTask::getReportDirectory)
+                : verify.flatMap(VerificationTask::getExportDirectory);
+        var exportFiles = project.files(exportDirectory).getAsFileTree().matching(patterns -> {
+            if (tool == VerificationTask.Tool.LEAN) {
+                patterns.include("**/verification.log");
+            } else {
+                patterns.include("**/*.dump", "**/*.tsv");
+            }
+        });
         var generated = project.files(exportFiles).builtBy(verify);
+        var bindingsEnabled = registerBindings(project, extension, verify, conformance);
         var states = verify.flatMap(VerificationTask::getExportStates);
-        var enabled = tool == VerificationTask.Tool.TLC
-                ? states.zip(
+        var enabled = switch (tool) {
+            case LEAN -> bindingsEnabled;
+            case TLC ->
+                states.zip(
                         verify.flatMap(VerificationTask::getExportCounterexamples),
-                        (primary, traces) -> primary || traces)
-                : states;
+                        (primary, traces) -> primary || traces);
+            default -> states;
+        };
         // Gradle 8 needs file collections on both branches to restore this provider from its configuration cache.
         var noExports = project.files();
         var testInputs = enabled.map(exports -> exports ? generated : noExports);
@@ -226,13 +241,27 @@ abstract class VerificationPlugin implements Plugin<Project> {
                             test.getJvmArgumentProviders().add(arguments);
                         }));
 
-        registerBindings(project, extension, specifications);
         project.getTasks().named(LifecycleBasePlugin.CHECK_TASK_NAME).configure(task -> task.dependsOn(verify));
     }
 
-    private void registerBindings(Project project, VerificationExtension extension, Provider<FileTree> specifications) {
-        if (tool == VerificationTask.Tool.LEAN) return;
+    private Provider<Boolean> registerBindings(
+            Project project,
+            VerificationExtension extension,
+            TaskProvider<VerificationTask> verify,
+            Provider<ConformanceSources.Discovery> conformance) {
         var format = StateBindings.Format.valueOf(tool.name());
+        boolean lean = tool == VerificationTask.Tool.LEAN;
+        var empty = project.files();
+        var schemas = conformance.map(ConformanceSources.Discovery::schemas);
+        var hasSchemas = schemas.map(paths -> !paths.isEmpty());
+        var bindingFiles = schemas.zip(extension.getSourceDirectory(), (paths, directory) -> {
+            if (paths.isEmpty()) return empty;
+            var inputs = ConformanceSources.bindingInputs(paths, format);
+            return directory
+                    .getAsFileTree()
+                    .matching(patterns -> patterns.include(file -> file.isDirectory()
+                            || inputs.contains(file.getRelativePath().getPathString())));
+        });
         String language = tool.name().toLowerCase(Locale.ROOT);
         String taskSuffix = switch (tool) {
             case TLC -> "Tlc";
@@ -240,49 +269,66 @@ abstract class VerificationPlugin implements Plugin<Project> {
             case ALLIUM -> "Allium";
             case LEAN -> "Lean";
         };
-        var files = project.files(extension.getSourceDirectory())
-                .getAsFileTree()
-                .matching(patterns -> {
-                    patterns.include("**/*.bindings", "**/*" + format.extension);
-                    if (tool != VerificationTask.Tool.TLC) {
-                        patterns.include("**/*.export");
-                    }
-                });
-        var empty = project.files();
-        var selected = project.files(specifications);
-        var infer = extension.getBindingPackage().map(ignored -> true).orElse(false);
         var generate = project.getTasks()
                 .register("generate" + taskSuffix + "Bindings", StateBindingsTask.class, task -> {
-                    task.setDescription("Generates Java test bindings for " + taskSuffix + " state exports.");
+                    task.setDescription(
+                            lean
+                                    ? "Generates Java test bindings from Lean verification reports."
+                                    : "Generates Java test bindings for " + taskSuffix + " state exports.");
                     task.getFormat().set(format);
-                    task.getBindingPackage().set(extension.getBindingPackage().orElse(project.provider(() -> {
-                        var group = project.getGroup().toString();
-                        return Arrays.stream(group.split("\\.", -1)).allMatch(StateBindings::isIdentifier)
-                                ? group
-                                : "formal.generated." + name;
-                    })));
-                    task.getSpecifications()
-                            .from(extension
-                                    .getGenerateBindings()
-                                    .zip(infer, (enabled, discover) -> enabled && discover ? selected : empty));
+                    task.getBindingPackage().set(bindingPackage(project, extension));
                     task.getSourceDirectory().set(extension.getSourceDirectory());
-                    task.getBindingFiles()
-                            .from(extension.getGenerateBindings().map(enabled -> enabled ? files : empty));
+                    task.getSchemaPaths().set(schemas);
+                    task.getBindingFiles().from(bindingFiles);
                     task.getOutputDirectory()
                             .set(project.getLayout()
                                     .getBuildDirectory()
                                     .dir("generated/sources/" + language + "/test/java"));
+                    if (lean) {
+                        var reports = verify.flatMap(VerificationTask::getReportDirectory);
+                        Provider<Directory> noReports = project.getProviders().provider(() -> null);
+                        task.dependsOn((Callable<?>) () -> hasSchemas.get() ? List.of(verify) : List.of());
+                        task.getReportDirectory().set(hasSchemas.flatMap(selected -> selected ? reports : noReports));
+                    }
                 });
         var generated = project.files(generate.flatMap(StateBindingsTask::getOutputDirectory))
                 .builtBy(generate);
-        var enabledSources = extension.getGenerateBindings().map(enabled -> enabled ? generated : empty);
-        project.getPluginManager()
-                .withPlugin(
-                        "java",
-                        ignored -> project.getExtensions()
-                                .getByType(JavaPluginExtension.class)
-                                .getSourceSets()
-                                .named("test", test -> test.getJava().srcDir(enabledSources)));
+        var testSources = hasSchemas.map(selected -> selected ? generated : empty);
+        project.getPluginManager().withPlugin("java", ignored -> {
+            project.getExtensions()
+                    .getByType(JavaPluginExtension.class)
+                    .getSourceSets()
+                    .named("test", test -> test.getJava().srcDir(testSources));
+            // Gradle cleans the task's previous outputs when the last binding input disappears.
+            project.getTasks().named("compileTestJava", task -> task.dependsOn(generate));
+        });
+        return hasSchemas;
+    }
+
+    private Provider<ConformanceSources.Discovery> conformanceSources(
+            Project project, VerificationExtension extension) {
+        var discovered = project.getProviders().of(ConformanceSources.class, spec -> {
+            var parameters = spec.getParameters();
+            parameters.getDirectory().set(extension.getSourceDirectory());
+            parameters.getFilePattern().set(filePattern);
+            parameters.getIncludes().set(extension.getIncludes());
+            parameters.getExcludes().set(extension.getExcludes());
+            parameters.getTool().set(tool);
+            parameters
+                    .getInferBindings()
+                    .set(extension.getBindingPackage().map(ignored -> true).orElse(false));
+        });
+        var empty = project.getProviders().provider(() -> new ConformanceSources.Discovery(List.of(), false));
+        return extension.getGenerateBindings().flatMap(enabled -> enabled ? discovered : empty);
+    }
+
+    private Provider<String> bindingPackage(Project project, VerificationExtension extension) {
+        return extension.getBindingPackage().orElse(project.provider(() -> {
+            var group = project.getGroup().toString();
+            return Arrays.stream(group.split("\\.", -1)).allMatch(StateBindings::isIdentifier)
+                    ? group
+                    : "formal.generated." + name;
+        }));
     }
 
     private void registerAlliumCommands(Project project, Action<VerificationTask> configureVerifier) {
@@ -304,27 +350,18 @@ abstract class VerificationPlugin implements Plugin<Project> {
     }
 
     private void configureAutomaticExports(
-            Project project, VerificationExtension extension, Provider<List<String>> commandLine) {
-        var bindings = project.getProviders().of(ConformanceSources.class, spec -> {
-            var parameters = spec.getParameters();
-            parameters.getDirectory().set(extension.getSourceDirectory());
-            parameters.getFilePattern().set(filePattern);
-            parameters.getIncludes().set(extension.getIncludes());
-            parameters.getExcludes().set(extension.getExcludes());
-            parameters.getRequiresTlcModule().set(tool == VerificationTask.Tool.TLC);
-            parameters
-                    .getInferBindings()
-                    .set(extension.getBindingPackage().map(ignored -> true).orElse(false));
-        });
+            Project project,
+            VerificationExtension extension,
+            Provider<List<String>> commandLine,
+            Provider<ConformanceSources.Discovery> conformance) {
         project.getPluginManager()
                 .withPlugin(
                         "java",
                         ignored -> extension
                                 .getExportStates()
-                                .convention(extension
-                                        .getGenerateBindings()
-                                        .zip(bindings, (generate, present) -> generate && present)
-                                        .zip(commandLine, (enabled, command) -> enabled && command.isEmpty())));
+                                .convention(conformance.zip(
+                                        commandLine,
+                                        (sources, command) -> sources.automaticExports() && command.isEmpty())));
     }
 
     private Configuration toolConfiguration(Project project, Supplier<String> defaultCoordinates) {

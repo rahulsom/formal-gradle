@@ -120,6 +120,9 @@ The Lean plugin checks selected `*.lean` sources and their local imports with `l
 Gradle resolves the archive for the current platform through `leanTool` and extracts the complete distribution under `build/tools/lean`.
 See <<_tool_versions,version selection>> and <<_local_launchers,local launcher setup>> to choose a different distribution or use an installed executable.
 Lean output is written to `build/reports/lean/<source-relative-path>/verification.log`.
+For each selected Lean file that prints header-based TSV case data, place a same-named `.bindings` schema beside it to enable binding generation.
+`generateLeanBindings` runs `leanCheck` and generates the records in the standard Java test source set.
+Each record's `stream()` reads the corresponding Lean report.
 See <<read-lean-cases-tutorial>> for an example that prints cases from Lean and uses them in Java tests.
 Managed Lean compilation runs from the source directory, uses it as the module root, and builds local imports in dependency order.
 It prepends the directory containing the newly compiled `.olean` files to the inherited `LEAN_PATH`, where Lean can resolve additional compiled modules.
