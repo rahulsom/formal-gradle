@@ -1,11 +1,8 @@
 package com.github.rahulsom.formal;
 
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -100,7 +97,7 @@ record LeanDistribution(String classifier, String extension) {
         Files.createDirectories(parent);
         try (var channel = FileChannel.open(
                         parent.resolve(checksum + ".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                var lock = lock(channel)) {
+                var lock = DistributionLock.acquire(channel, "the Lean installation lock")) {
             if (isComplete(installation)) return launcher(installation);
             logger.lifecycle("Installing Lean {} in {}", version, installation);
             var staged = Files.createTempDirectory(parent, "lean-install-");
@@ -177,24 +174,6 @@ record LeanDistribution(String classifier, String extension) {
             }
         }
         return result.toString();
-    }
-
-    private static FileLock lock(FileChannel channel) throws IOException {
-        while (true) {
-            try {
-                return channel.lock();
-            } catch (OverlappingFileLockException overlapping) {
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    var failure =
-                            new InterruptedIOException("Interrupted while waiting for the Lean installation lock");
-                    failure.initCause(interrupted);
-                    throw failure;
-                }
-            }
-        }
     }
 
     static String archiveChecksum(Path archive) throws IOException {

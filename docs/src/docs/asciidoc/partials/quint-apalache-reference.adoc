@@ -68,8 +68,10 @@ The source, report, and managed tool directories must not overlap.
 
 These tasks run on every invocation and do not use Gradle's build cache because local launchers, external imports, solver configuration, and environment settings may affect their results.
 They support Gradle's configuration cache.
-Managed launchers are rebuilt under `build/tools/<tool>` from checksum-verified artifacts each time they execute, so damaged installations are repaired without trusting previous extracted files.
-After a successful verification, a receipt records the repository asset URL and the archive's SHA-256 digest.
+Managed launchers are staged from checksum-verified archives and published under `build/tools/<tool>`.
+Installations are keyed by the repository asset URL and archive digest.
+Each execution compares the staged files with the installed files and repairs a damaged installation before launching the tool.
+A successful installation publishes a receipt with the repository asset URL and archive digest.
 A matching receipt permits offline verification and repair from Gradle's cached distribution.
 Missing or mismatched receipts require an online lookup, a file mirror, or an explicit checksum; `--offline` never performs network checksum lookup.
 Receipts detect accidental damage rather than protecting against an actor who can replace both the receipt and archive.

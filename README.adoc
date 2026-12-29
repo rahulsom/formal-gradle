@@ -97,6 +97,19 @@ Its exported decisions are checked against `AlliumCli.readReport`, including war
 Four counterexample configurations independently remove the exit-status, schema, diagnostic, and finding guards to confirm that each safety invariant detects the corresponding fault.
 This is a bounded abstraction of report acceptance; it does not model process execution or the complete JSON grammar.
 
+The evidence publication model checks a two-worker batch across two build revisions.
+It covers publication after batch success, cache reuse, failed workers, cancellation, failed publication, and disabled exports.
+The TestKit replay runs real TLC workers and Java tests through successful publication, cache restoration, an imported-module edit, a mixed-result batch, and disabled exports.
+
+The OpenJML model checks that RAC execution requires a successful current compile and an instrumented main class.
+The replay uses local compiler and launcher fixtures to exercise classpath and module execution, failed compilation after writing classes, and missing instrumented entry points.
+The provisioning tests replay applicable outcomes and concurrent publication from the existing models against Lean, OpenJML, TLAPS, Quint, and Apalache.
+They use local archives to exercise validation, interrupted installation, retry, offline repair, and shared cache identity.
+
+The Alloy and legacy TLAPS verdict model supplies 48 decisions for each verifier.
+The Lean import model checks every directed graph on three modules and every single selected root, including self-imports, shared imports, and unreachable cycles.
+The replay checks the actual Lean import resolver against the model's allowed orders and tests ambiguous module names separately.
+
 === Publishing
 
 Set the repository's *Settings → Pages → Source* to *GitHub Actions*. A successful build on `main` deploys

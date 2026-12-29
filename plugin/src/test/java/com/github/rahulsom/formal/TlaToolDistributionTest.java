@@ -2,6 +2,7 @@ package com.github.rahulsom.formal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -64,12 +66,32 @@ class TlaToolDistributionTest {
         var expected = checksum(archive);
         Files.writeString(Path.of(archive + ".sha256"), expected.toUpperCase() + "  " + archive.getFileName() + "\n");
         provision(distribution, archive, null, mirror.toUri().toString(), true);
-        assertThat(directory.resolve("tools/.verified-sha256")).exists();
+        try (var files = Files.walk(directory.resolve("tools"))) {
+            assertThat(files.filter(path -> path.endsWith(".verified-sha256")).toList())
+                    .hasSize(1);
+        }
         Files.writeString(Path.of(archive + ".sha256"), "malformed");
         // A matching receipt authorizes offline repair from the original, verified artifact.
         var installed = installedFile(name);
         Files.writeString(installed, "damaged launcher");
         provision(distribution, archive, null, mirror.toUri().toString(), true);
+        assertThat(Files.readString(installed)).isEqualTo("verifier fixture");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"quint", "apalache"})
+    void repairsUnreadableInstalledFilesOffline(String name) throws Exception {
+        assumeTrue(Files.getFileStore(directory).supportsFileAttributeView("posix"));
+        var distribution = distribution(name);
+        var archive = fixture(distribution, directory.resolve("mirror"));
+        var base = "https://artifacts.example/tools";
+        provision(distribution, archive, checksum(archive), base, true);
+
+        var installed = installedFile(name);
+        Files.setPosixFilePermissions(installed, Set.of());
+        assumeTrue(!Files.isReadable(installed), "The current user can still read files without permissions");
+
+        provision(distribution, archive, null, base, true);
         assertThat(Files.readString(installed)).isEqualTo("verifier fixture");
     }
 
@@ -189,9 +211,12 @@ class TlaToolDistributionTest {
         return archive;
     }
 
-    private Path installedFile(String name) {
-        return directory.resolve(
-                name.equals("quint") ? "tools/quint" : "tools/apalache-" + VERSION + "/lib/apalache.jar");
+    private Path installedFile(String name) throws IOException {
+        try (var files = Files.walk(directory.resolve("tools"))) {
+            return files.filter(path -> path.endsWith(name.equals("quint") ? "quint" : "lib/apalache.jar"))
+                    .findFirst()
+                    .orElseThrow();
+        }
     }
 
     private static TlaToolDistribution distribution(String name) {

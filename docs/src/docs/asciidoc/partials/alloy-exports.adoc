@@ -7,6 +7,7 @@ Without either option, the existing Alloy CLI behavior is retained.
 The runner uses the version resolved from `alloyTool`; the distribution is not loaded into the Gradle daemon.
 
 A satisfiable command named `Export` can export data using a sibling `<Module>.export` plan when exports are enabled.
+Use a single command named `Export` in a model with an active export plan.
 The result is `<Module>.states.tsv` under `build/formal/alloy`, preserving source-relative directories.
 Logs and satisfiable XML witnesses remain in the per-specification report directory.
 Each nonblank plan line contains an operation, a column name, and an expression or mapping.

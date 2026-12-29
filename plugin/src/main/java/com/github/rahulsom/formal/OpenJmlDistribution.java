@@ -4,14 +4,11 @@ import groovy.json.JsonException;
 import groovy.json.JsonSlurper;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.InterruptedIOException;
 import java.io.Reader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLConnection;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -96,7 +93,7 @@ record OpenJmlDistribution(String classifier) {
         Files.createDirectories(directory);
         try (var channel = FileChannel.open(
                         directory.resolve(".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                var lock = lock(channel)) {
+                var lock = DistributionLock.acquire(channel, "the OpenJML cache lock")) {
             var archive = directory.resolve(fileName(version));
             var receipt = directory.resolve(RECEIPT);
             var expected = pin == null ? cachedChecksum(receipt, source) : validateChecksum(pin);
@@ -139,24 +136,6 @@ record OpenJmlDistribution(String classifier) {
                 Files.move(staged, installation, StandardCopyOption.ATOMIC_MOVE);
             } finally {
                 files.delete(spec -> spec.delete(staged));
-            }
-        }
-    }
-
-    private static FileLock lock(FileChannel channel) throws IOException {
-        while (true) {
-            try {
-                return channel.lock();
-            } catch (OverlappingFileLockException overlapping) {
-                // Other plugin class loaders share JVM file locks but cannot share a class monitor.
-                try {
-                    Thread.sleep(100);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    var failure = new InterruptedIOException("Interrupted while waiting for the OpenJML cache lock");
-                    failure.initCause(interrupted);
-                    throw failure;
-                }
             }
         }
     }

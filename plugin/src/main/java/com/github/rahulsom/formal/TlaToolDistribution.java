@@ -8,11 +8,13 @@ import java.io.Reader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLConnection;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -115,7 +117,11 @@ record TlaToolDistribution(String name, String classifier, String extension) {
         var source = downloadUri(baseUrl, version);
         var actual = digest(archive);
         var receipt = source + "\n" + actual + "\n";
-        if (expected == null && !matchesReceipt(tools.resolve(RECEIPT), receipt)) {
+        var key = HexFormat.of().formatHex(sha256().digest(receipt.getBytes(StandardCharsets.UTF_8)));
+        var installation = tools.resolve(key);
+        if (expected == null
+                && !matchesReceipt(installation.resolve(RECEIPT), receipt)
+                && !matchesReceipt(tools.resolve(RECEIPT), receipt)) {
             if (offline && !source.getScheme().equals("file")) {
                 throw new GradleException("No verified " + name
                         + " archive checksum is available offline. Run once online, use a file mirror, or set tlaplus."
@@ -128,29 +134,61 @@ record TlaToolDistribution(String name, String classifier, String extension) {
         if (expected != null && !actual.equals(validateChecksum(expected))) {
             throw new GradleException("SHA-256 mismatch for " + name + " " + version);
         }
-        // Recreate managed launchers from the verified artifact so damaged installations cannot be reused.
-        files.delete(spec -> spec.delete(tools));
         Files.createDirectories(tools);
-        var command = install(archive, tools, javaExecutable, archives, files);
-        Files.writeString(tools.resolve(RECEIPT), receipt);
-        return command;
+        var staged = Files.createTempDirectory(tools, "install-");
+        try {
+            var launcher = staged.relativize(install(archive, staged, archives, files));
+            Files.writeString(staged.resolve(RECEIPT), receipt);
+            try (var channel = FileChannel.open(
+                            tools.resolve(key + ".lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                    var lock = DistributionLock.acquire(channel, "the verifier installation lock")) {
+                if (!sameInstallation(staged, installation)) {
+                    files.delete(spec -> spec.delete(installation));
+                    Files.move(staged, installation, StandardCopyOption.ATOMIC_MOVE);
+                }
+            }
+            var installed = installation.resolve(launcher).toString();
+            return name.equals("quint") ? List.of(installed) : List.of(javaExecutable.toString(), "-jar", installed);
+        } finally {
+            files.delete(spec -> spec.delete(staged));
+        }
     }
 
-    private List<String> install(
-            Path archive, Path tools, Path javaExecutable, ArchiveOperations archives, FileSystemOperations files)
+    private Path install(Path archive, Path tools, ArchiveOperations archives, FileSystemOperations files)
             throws IOException {
         if (name.equals("quint")) {
             var executable = tools.resolve("quint" + (extension.equals("exe") ? ".exe" : ""));
             Files.copy(archive, executable, StandardCopyOption.REPLACE_EXISTING);
             if (!executable.toFile().setExecutable(true) && !Files.isExecutable(executable))
                 throw new IOException("Cannot make Quint executable: " + executable);
-            return List.of(executable.toString());
+            return executable;
         }
         files.copy(spec -> spec.from(archives.zipTree(archive.toFile())).into(tools));
         try (var paths = Files.walk(tools)) {
             var jars = paths.filter(path -> path.endsWith("lib/apalache.jar")).toList();
             if (jars.size() != 1) throw new IOException("Expected one lib/apalache.jar in the Apalache distribution");
-            return List.of(javaExecutable.toString(), "-jar", jars.get(0).toString());
+            return jars.get(0);
+        }
+    }
+
+    private static boolean sameInstallation(Path staged, Path installation) throws IOException {
+        if (!Files.isDirectory(installation, LinkOption.NOFOLLOW_LINKS)) return false;
+        try (var paths = Files.walk(staged)) {
+            var candidates = paths.toList();
+            for (var candidate : candidates) {
+                var current = installation.resolve(staged.relativize(candidate));
+                if (Files.isDirectory(candidate, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) return false;
+                } else if (!Files.isRegularFile(current, LinkOption.NOFOLLOW_LINKS)
+                        || !Files.isReadable(current)
+                        || Files.mismatch(candidate, current) != -1
+                        || (Files.isExecutable(candidate) && !Files.isExecutable(current))) {
+                    return false;
+                }
+            }
+            try (var installed = Files.walk(installation)) {
+                return installed.count() == candidates.size();
+            }
         }
     }
 
@@ -238,14 +276,18 @@ record TlaToolDistribution(String name, String classifier, String extension) {
     }
 
     private static String digest(Path path) throws IOException {
+        var digest = sha256();
+        try (var input = Files.newInputStream(path)) {
+            var buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static MessageDigest sha256() {
         try {
-            var digest = MessageDigest.getInstance("SHA-256");
-            try (var input = Files.newInputStream(path)) {
-                var buffer = new byte[8192];
-                int count;
-                while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
-            }
-            return HexFormat.of().formatHex(digest.digest());
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
