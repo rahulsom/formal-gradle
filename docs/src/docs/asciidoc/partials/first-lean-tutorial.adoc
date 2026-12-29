@@ -25,7 +25,7 @@ The repository helper lets Gradle resolve the Lean distribution from GitHub Rele
 Members get 10% off a subtotal of at least $50, capped at $15. The policy uses nonnegative integer cents and rounds fractional cents down.
 Create `src/main/lean/Discount.lean`.
 
-[source,text]
+[source,lean]
 ----
 include::{verifiers-dir}/lean/Discount.lean[]
 ----
@@ -34,7 +34,7 @@ include::{verifiers-dir}/lean/Discount.lean[]
 
 Create `src/main/lean/DiscountProof.lean`.
 
-[source,text]
+[source,lean]
 ----
 include::{verifiers-dir}/lean/DiscountProof.lean[]
 ----

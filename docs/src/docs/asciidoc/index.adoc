@@ -5,7 +5,7 @@
 :revnumber!:
 :source-highlighter: highlightjs
 :highlightjsdir: {docdir}/../../../build/highlightjs
-:highlightjs-languages: tlaplus,allium,alloy,formal,gradle
+:highlightjs-languages: tlaplus,allium,alloy,formal,gradle,lean
 :toc: left
 :toclevels: 2
 :toc-title:
