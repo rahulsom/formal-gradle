@@ -1,0 +1,75 @@
+[[read-lean-cases-tutorial]]
+
+=== Test Java code with Lean-generated cases
+
+Keep the passing Lean model and proofs. You will evaluate the Lean policy on representative inputs and use the resulting discounts as expected values in JUnit.
+
+==== Generate boundary cases
+
+Create `src/main/lean/DiscountCases.lean`.
+
+[source,text]
+----
+include::{verifiers-dir}/lean/DiscountCases.lean[]
+----
+
+The generator covers both membership statuses at eight subtotals. These include values below and at the $50 minimum, subtotals that round down, values around the $15 cap, and the largest subtotal representable as a Java `int`.
+For each input, it calls the same `discountCents` definition used in the proofs.
+`leanCheck` evaluates `#eval printDiscountCases` and captures the tab-separated output in `build/reports/lean/DiscountCases.lean/verification.log`.
+This module prints only the header and the case rows on success.
+
+==== Wire the cases into JUnit
+
+Add `java` to the existing `plugins` block in `build.gradle.kts`.
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-java-plugin.gradle.kts[tag=tutorial-java-plugin]
+----
+
+Keep the Lean configuration and append the following.
+
+[source,kotlin]
+----
+include::{examples-dir}/tutorial-lean-conformance.gradle.kts[tag=tutorial-lean-conformance]
+----
+
+Gradle runs `leanCheck` before processing the test resources because the resource source comes from that task's report directory.
+`processTestResources` copies the generator's report to the test classpath as `discount-cases.tsv`.
+Maven Central supplies JUnit and the plugin's Java test support dependency.
+
+==== Add the Java implementation and test
+
+Create `src/main/java/sample/DiscountPolicy.java`.
+
+[source,java]
+----
+include::{verifiers-dir}/lean/DiscountPolicy.java[]
+----
+
+The Java method accepts nonnegative `int` subtotals. In that range, division by 10 rounds down as it does in Lean's natural-number model.
+
+Create `src/test/java/sample/DiscountConformanceTest.java`.
+
+[source,java]
+----
+include::{verifiers-dir}/lean/DiscountConformanceTest.java[]
+----
+
+The test requires 16 distinct input pairs and compares the Java discount with the expected discount from Lean for every row.
+
+==== Run the test and detect a boundary mistake
+
+[source,shell]
+----
+./gradlew test
+----
+
+The build should succeed. Open `build/resources/test/discount-cases.tsv` to see the cases used by JUnit.
+
+In `DiscountPolicy.java`, change `subtotalCents < 5_000` to `subtotalCents <= 5_000` and run `./gradlew test` again.
+JUnit should fail on the member with a subtotal of exactly 5,000 cents. Lean expects a discount of 500 cents, while the changed Java method returns zero.
+Restore the original comparison and rerun `./gradlew test`.
+
+The Lean theorems cover every nonnegative subtotal in the model. The JUnit result establishes agreement between Lean and Java for the 16 generated inputs.
+See <<lean-sources-and-tasks,Lean source and task options>> for source layout and import handling.

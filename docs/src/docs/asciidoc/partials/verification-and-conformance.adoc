@@ -6,7 +6,7 @@ Allium, TLC, Alloy, and Lean checks run independently of Gradle's Java plugin.
 OpenJML applies the Java plugin and checks the implementation in the main Java source set against its JML contracts.
 
 For Allium, TLC, and Alloy, a conformance test uses exported model states as inputs to application code and asserts that the implementation agrees with the modeled behavior.
-For Lean, the verification target is the theorem statement in the Lean source. Connecting that statement to an application requires a separate link between the proof and the implementation.
+For Lean, the verification target is the theorem statement in the Lean source. A Java conformance test can evaluate the proved model on selected inputs and compare the results with the implementation.
 For OpenJML, the contracts describe Java behavior directly. Static checking verifies the selected code against those contracts, and runtime assertion checking evaluates executable assertions on the paths an instrumented application runs.
 
 The support library and generated bindings read and decode exported model states.
@@ -14,3 +14,4 @@ The consumer chooses the mapping from model values to application inputs and wri
 Keeping those choices in application tests lets the same verifier plugins serve different domains.
 
 Follow the <<read-allium-states-tutorial,Allium>>, <<read-states-tutorial,TLA+>>, or <<read-alloy-states-tutorial,Alloy>> Java conformance tutorial to connect exported evidence to application tests.
+The <<read-lean-cases-tutorial,Lean conformance tutorial>> prints its own test cases during `leanCheck`.

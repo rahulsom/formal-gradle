@@ -29,7 +29,7 @@ Formal Gradle provides Gradle plugins for Allium, TLA+, Alloy, Lean, and OpenJML
 
 Learn by completing a small project, with expected results at each step.
 
-Each tutorial starts with a small Gradle project. The Allium, TLA+, and Alloy tutorials also show how to test Java code against exported model states.
+Each tutorial starts with a small Gradle project. The Allium, TLA+, Alloy, and Lean tutorials also show how to test Java code against cases from a model.
 
 include::partials/first-allium-tutorial.adoc[]
 

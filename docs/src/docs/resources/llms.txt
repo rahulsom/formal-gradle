@@ -39,11 +39,12 @@ The user guide is authored in AsciiDoc; its plain-text source and executable Kot
 - [Allium tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-allium-tutorial.adoc): Check a decision specification and diagnose an unused entity.
 - [TLA+ tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-model-tutorial.adoc): Complete walkthrough of a passing model and a failing invariant.
 - [Alloy tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-alloy-tutorial.adoc): Check instance and assertion expectations and inspect a counterexample.
-- [Lean tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-lean-tutorial.adoc): Reuse a proof from a local module and diagnose an unfinished proof.
+- [Lean tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-lean-tutorial.adoc): Model a member discount, prove its bounds, and diagnose an unfinished proof.
 - [JML tutorial source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/first-jml-tutorial.adoc): Verify a Java method with OpenJML and diagnose a failed postcondition.
 - [TLA+ Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-states-tutorial.adoc): Export the counter states and detect a Java implementation mistake.
 - [Allium Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-allium-states-tutorial.adoc): Enumerate finite decisions, export a TSV, generate bindings, and detect a Java policy mistake.
 - [Alloy Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-alloy-states-tutorial.adoc): Export decision combinations from a solved instance, generate bindings, and detect a Java policy mistake.
+- [Lean Java conformance subsection source](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/docs/src/docs/asciidoc/partials/read-lean-cases-tutorial.adoc): Generate discount cases from Lean and compare them with the Java policy in JUnit.
 - [Development and publishing](https://raw.githubusercontent.com/rahulsom/formal-gradle/main/README.adoc): Building from source, local composite builds, self-verification, and releases.
 
 ## Kotlin DSL examples

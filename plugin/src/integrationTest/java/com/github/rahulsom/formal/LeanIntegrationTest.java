@@ -1,13 +1,13 @@
 package com.github.rahulsom.formal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.gradle.testkit.runner.TaskOutcome.FAILED;
 import static org.gradle.testkit.runner.TaskOutcome.SUCCESS;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
@@ -82,8 +82,8 @@ class LeanIntegrationTest {
                             .replace("repository()", "repository(\"%s\")".formatted(mirror.toUri())));
         }
         write("gradle.properties", "formal.lean.version=4.36.0\n");
-        writeTutorialModule("Alpha.lean");
-        writeTutorialModule("Proof.lean");
+        write("src/main/lean/Alpha.lean", "def alpha : True := trivial\n");
+        write("src/main/lean/Proof.lean", "import Alpha\nexample : True := alpha\n");
         var external = write("external/External.olean", "PASS");
         var environment = new HashMap<>(System.getenv());
         environment.put("LEAN_PATH", external.getParent().toString());
@@ -108,7 +108,7 @@ class LeanIntegrationTest {
         Files.delete(dotted);
         Files.delete(nested);
 
-        var sorry = writeTutorialModule("Sorry.lean");
+        var sorry = write("src/main/lean/Sorry.lean", "example : False := by sorry\n");
         assertThat(runner(environment).buildAndFail().getOutput())
                 .contains("declaration uses 'sorry'", "1 specification(s) failed");
         assertThat(project.resolve("build/reports/lean/Sorry.lean/verification.log"))
@@ -136,6 +136,63 @@ class LeanIntegrationTest {
         assertThat(repaired.task(":leanCheck").getOutcome()).isEqualTo(SUCCESS);
         assertThat(repaired.getOutput()).contains("Installing Lean 4.36.0");
         assertThat(root.resolve("lib/lean/Init.olean")).hasContent("standard library");
+    }
+
+    @Test
+    void checksTheDiscountProofAndReplaysLeanGeneratedCasesInJUnit() throws IOException {
+        write("settings.gradle.kts", "rootProject.name = \"lean-discount-tutorial\"\n");
+        var build = resource("/examples/tutorial-lean.gradle.kts")
+                .replace(" version \"VERSION\"", "")
+                .replace("plugins {", "plugins {\n    java");
+        write(
+                "build.gradle.kts",
+                build + resource("/examples/tutorial-lean-conformance.gradle.kts")
+                        + "\nconfigurations.named(\"formalVerificationSupport\") { dependencies.clear() }\n");
+
+        writeTutorialModule("Discount.lean");
+        var proof = writeTutorialModule("DiscountProof.lean");
+        var completeProof = Files.readString(proof);
+        var environment = new HashMap<>(System.getenv());
+        environment.remove("LEAN_PATH");
+        var modelCheck = runner(environment, List.of("leanCheck", "--configuration-cache", "--max-workers=2"));
+        assertThat(modelCheck.build().task(":leanCheck").getOutcome()).isEqualTo(SUCCESS);
+
+        Files.writeString(proof, completeProof.replace("simp [discountCents]", "sorry"));
+        assertThat(modelCheck.buildAndFail().task(":leanCheck").getOutcome()).isEqualTo(FAILED);
+        assertThat(project.resolve("build/reports/lean/DiscountProof.lean/verification.log"))
+                .content()
+                .contains("declaration uses", "sorry");
+        Files.writeString(proof, completeProof);
+
+        writeTutorialModule("DiscountCases.lean");
+        var implementation =
+                write("src/main/java/sample/DiscountPolicy.java", resource("/verifiers/lean/DiscountPolicy.java"));
+        write(
+                "src/test/java/sample/DiscountConformanceTest.java",
+                resource("/verifiers/lean/DiscountConformanceTest.java"));
+        var test = runner(environment, List.of("test", "--configuration-cache", "--max-workers=2"));
+        var passing = test.build();
+        assertThat(passing.task(":leanCheck").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(passing.task(":test").getOutcome()).isEqualTo(SUCCESS);
+        var report = project.resolve("build/reports/lean/DiscountCases.lean/verification.log");
+        assertThat(Files.readAllLines(report))
+                .hasSize(17)
+                .contains("4999\ttrue\t0", "5000\ttrue\t500", "14999\ttrue\t1499", "15010\ttrue\t1500");
+        assertThat(Files.readAllLines(project.resolve("build/resources/test/discount-cases.tsv")))
+                .isEqualTo(Files.readAllLines(report));
+        var junitReport = project.resolve("build/test-results/test/TEST-sample.DiscountConformanceTest.xml");
+        assertThat(junitReport).content().contains("tests=\"1\"", "failures=\"0\"");
+
+        var correctImplementation = Files.readString(implementation);
+        Files.writeString(
+                implementation, correctImplementation.replace("subtotalCents < 5_000", "subtotalCents <= 5_000"));
+        var failing = test.buildAndFail();
+        assertThat(failing.task(":leanCheck").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(failing.task(":test").getOutcome()).isEqualTo(FAILED);
+        assertThat(junitReport).content().contains("failures=\"1\"", "expected:&lt;500&gt; but was:&lt;0&gt;");
+
+        Files.writeString(implementation, correctImplementation);
+        assertThat(test.build().task(":test").getOutcome()).isEqualTo(SUCCESS);
     }
 
     @Test
@@ -212,10 +269,12 @@ class LeanIntegrationTest {
     }
 
     private Path writeTutorialModule(String name) throws IOException {
-        try (var module = getClass().getResourceAsStream("/verifiers/lean/" + name)) {
-            return write(
-                    "src/main/lean/" + name,
-                    new String(Objects.requireNonNull(module).readAllBytes(), StandardCharsets.UTF_8));
+        return write("src/main/lean/" + name, resource("/verifiers/lean/" + name));
+    }
+
+    private String resource(String name) throws IOException {
+        try (var stream = getClass().getResourceAsStream(name)) {
+            return new String(Objects.requireNonNull(stream).readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 
@@ -224,8 +283,11 @@ class LeanIntegrationTest {
     }
 
     private GradleRunner runner(HashMap<String, String> environment, String task) {
-        var arguments = new ArrayList<>(
-                List.of(task, "--offline", "--build-cache", "--configuration-cache", "--max-workers=2"));
+        return runner(
+                environment, List.of(task, "--offline", "--build-cache", "--configuration-cache", "--max-workers=2"));
+    }
+
+    private GradleRunner runner(HashMap<String, String> environment, List<String> arguments) {
         return GradleRunner.create()
                 .withProjectDir(project.toFile())
                 .withPluginClasspath()
