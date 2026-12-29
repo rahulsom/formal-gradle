@@ -48,8 +48,8 @@ class ImplementationMutationTest {
                         "TlcOutcomeConformanceTest"),
                 new Mutation(
                         "VerificationTask.java",
-                        "failures++;",
-                        "failures = 0;",
+                        "} else {\n                failures++;\n                getLogger().error(\"{} failed (exit {}). See {}\", relative, status, log);",
+                        "} else {\n                failures = 0;\n                getLogger().error(\"{} failed (exit {}). See {}\", relative, status, log);",
                         "integrationTest",
                         "BatchOutcomeConformanceTest"),
                 new Mutation(

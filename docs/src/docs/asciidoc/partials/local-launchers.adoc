@@ -29,6 +29,15 @@ For an Allium executable named `allium` or `allium.exe` under `tools/allium`, ch
 include::{examples-dir}/allium-analyse.gradle.kts[tag=allium-analyse]
 ----
 
+For Lean, name the executable and optional argument prefix directly:
+
+[source,kotlin]
+----
+lean {
+    commandLine.set(listOf("/opt/lean/bin/lean"))
+}
+----
+
 Put any JVM or verifier options directly in the prefix.
 Reset `commandLine` to an empty list to restore built-in provisioning and verification.
 See <<launcher-contract>> for appended arguments and the features custom launchers bypass.

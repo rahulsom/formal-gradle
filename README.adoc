@@ -2,7 +2,7 @@
 
 image::images/formal-elephant.png[An elephant in a tuxedo]
 
-Formal Gradle is a collection of Gradle plugins for working with Allium, TLA+, Alloy, and OpenJML specifications.
+Formal Gradle is a collection of Gradle plugins for working with Allium, TLA+, Alloy, Lean, and OpenJML specifications.
 
 https://rahulsom.github.io/formal-gradle/[User guide] · link:docs/src/docs/asciidoc/index.adoc[Guide source]
 
@@ -19,6 +19,9 @@ Explicit package and export settings remain available.
 
 Allium exposes `alliumCheck`, `alliumAnalyse`, `alliumPlan`, and `alliumParse` tasks.
 Only `alliumCheck` participates in Gradle's `check` lifecycle; the other commands run independently and preserve each other's reports.
+
+The Lean plugin exposes `leanCheck` and downloads and extracts the 4.37.1 Lean 4 ZIP for the current platform by default.
+Set `lean.commandLine` to use an existing `lean` executable instead.
 
 The TLA+ plugin also provides optional `tlaps`, `quint`, and `apalache` tasks with managed distributions and local launcher overrides.
 Enable them during `check` with `tlapsEnabled`, `quintEnabled`, and `apalacheEnabled`.
@@ -156,7 +159,7 @@ The top-level `includeBuild` in that example also substitutes the support librar
 The `formal-verification-support` subproject is a Java 17 library independent of Gradle and JUnit.
 It reads TLC plain-text dumps and TSV state tables exported by Alloy or Allium.
 It also provides a standalone Allium CLI helper that rejects failed commands, error diagnostics, and process-analysis findings.
-In Java projects, the Allium, TLA+, and Alloy plugins add the support library to `testImplementation` at their own version by default.
+In Java projects, the Allium, TLA+, Alloy, and Lean plugins add the support library to `testImplementation` at their own version by default.
 An explicit dependency version overrides that preference.
 When tests live in a separate project, add `io.github.rahulsom:formal-verification-support` directly to that project's test dependencies.
 It does not define application policy, generate model exports, or provide a complete TLA+ value parser.

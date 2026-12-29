@@ -157,5 +157,12 @@ gradlePlugin {
             description = "Checks Java Modeling Language specifications with OpenJML"
             tags.set(listOf("formal-verification", "openjml", "jml", "java"))
         }
+        create("lean") {
+            id = "io.github.rahulsom.formal.lean"
+            implementationClass = "com.github.rahulsom.formal.LeanPlugin"
+            displayName = "Formal Gradle Lean"
+            description = "Checks Lean specifications"
+            tags.set(listOf("formal-verification", "lean", "theorem-proving"))
+        }
     }
 }

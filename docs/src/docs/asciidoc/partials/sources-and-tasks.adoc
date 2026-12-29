@@ -10,12 +10,13 @@
 |TLA+ symbolic checking | `src/main/tlaplus/**/*.tla` | `apalache` | Apalache 0.63.0
 |TLA+ proofs | `src/main/tlaplus/**/*.tla` | `tlaps` | TLAPS 1.6.0-pre
 |Alloy | `src/main/alloy/**/*.als` | `alloyCheck` | Alloy 6.2.0
+|Lean | `src/main/lean/**/*.lean` | `leanCheck` | Lean 4.37.1
 |OpenJML | Main Java source set and separate `.jml` specifications | `openjmlCheck`, `openjmlRacCompile`, `openjmlRacRun` | OpenJML 21.0.29
 |===
 
 Run `./gradlew check` to run all applied verifiers, or run a language task individually.
 A task without matching files skips execution.
-Allium, Alloy, and custom launchers run in the specification's containing directory.
+Allium, Alloy, Lean, and custom launchers run in the specification's containing directory.
 Built-in TLC runs in the module's containing directory, including for scenarios grouped beneath that module.
 OpenJML runs in the project directory; only `openjmlCheck` participates in `check`.
 See <<openjml>> for setup and <<openjml-reference>> for task settings.
@@ -110,3 +111,16 @@ Alloy executes the model's commands.
 Use an explicit `expect 0` on a `check` to fail verification when the analyzer finds a counterexample.
 Use `expect 1` when you expect an instance.
 You can exclude helper modules from task discovery while continuing to import them in other models.
+
+==== Lean
+
+The Lean plugin checks every selected `*.lean` source with `leanCheck`.
+The plugin resolves Lean 4.37.1 for the current platform through `leanTool` and extracts the complete distribution under `build/tools/lean`.
+Use `lean { commandLine.set(listOf("/path/to/lean")) }` to bypass provisioning and use an installed executable.
+Select a release with `lean { version.set("4.36.0") }`, or replace `leanTool` with `lean.distribution("4.36.0")`.
+Each source runs in its containing directory and appends the source path to the launcher argument prefix.
+Lean output is written to `build/reports/lean/<source-relative-path>/verification.log`.
+State exports and Java binding generation are not applicable to Lean sources.
+Managed Lean compilation builds local imports in dependency order, rejects `sorry` warnings, and runs with the source directory as its module root.
+Sources that map to the same module name, such as `A.B.lean` and `A/B.lean`, are rejected.
+Lean verification runs on every invocation because imported modules and environment settings may not be tracked by Gradle.

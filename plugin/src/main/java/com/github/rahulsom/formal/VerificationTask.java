@@ -65,7 +65,9 @@ public abstract class VerificationTask extends DefaultTask {
         /** Checks TLA+ models by pairing each configuration with its sibling module. */
         TLC,
         /** Executes the commands declared in an Alloy model. */
-        ALLOY
+        ALLOY,
+        /** Checks Lean source files with the Lean executable. */
+        LEAN
     }
 
     /** Creates a task whose managed properties and services are supplied by Gradle. */
@@ -106,6 +108,7 @@ public abstract class VerificationTask extends DefaultTask {
 
     private boolean canReuseResults() {
         if (!getCommandLine().get().isEmpty()) return false;
+        if (getTool().get() == Tool.LEAN) return false;
         if (getTool().get() == Tool.ALLIUM) return true;
         if (isJvmOptionsInjected()
                 || !getJvmArguments().get().stream().allMatch(JVM_MEMORY_OPTION.asMatchPredicate())) {
@@ -140,7 +143,9 @@ public abstract class VerificationTask extends DefaultTask {
     /** {@return whether a Java verifier inherits JVM launcher options from the environment} */
     @Input
     public boolean isJvmOptionsInjected() {
-        return getTool().get() != Tool.ALLIUM && VerifierProcess.hasInjectedJvmOptions();
+        return getTool().get() != Tool.ALLIUM
+                && getTool().get() != Tool.LEAN
+                && VerifierProcess.hasInjectedJvmOptions();
     }
 
     /**
@@ -467,7 +472,9 @@ public abstract class VerificationTask extends DefaultTask {
         String monitoringClasspath =
                 tool == Tool.TLC && hasRunnableSpecification && canReuseResults() ? tlcMonitoringClasspath() : "";
         int failures;
-        if (!monitoringClasspath.isEmpty() && specifications.size() > 1) {
+        if (tool == Tool.LEAN && configuredCommand.isEmpty()) {
+            failures = verifyLeanModules(sourceDirectory, reportDirectory.toPath(), specifications, launcher);
+        } else if (!monitoringClasspath.isEmpty() && specifications.size() > 1) {
             failures = verifyParallelTlc(
                     specifications,
                     reportDirectory.toPath(),
@@ -564,6 +571,47 @@ public abstract class VerificationTask extends DefaultTask {
                 failures++;
                 getLogger().error("{} failed (exit {}). See {}", relative, status, log);
                 if (Files.isRegularFile(log)) getLogger().error(Files.readString(log));
+            }
+        }
+        return failures;
+    }
+
+    private int verifyLeanModules(
+            Path sourceDirectory, Path reportDirectory, List<File> specifications, List<String> launcher)
+            throws IOException {
+        var outputDirectory = getTemporaryDir().toPath().resolve("lean-modules");
+        getFileSystemOperations().delete(delete -> delete.delete(outputDirectory));
+        Files.createDirectories(outputDirectory);
+        var environment = new java.util.HashMap<String, String>();
+        String configuredPath = System.getenv("LEAN_PATH");
+        String leanPath = outputDirectory.toString();
+        if (configuredPath != null && !configuredPath.isBlank()) leanPath += File.pathSeparator + configuredPath;
+        environment.put("LEAN_PATH", leanPath);
+        int failures = 0;
+        List<LeanModules.Module> modules;
+        try {
+            modules = LeanModules.dependencyOrder(
+                    sourceDirectory, specifications.stream().map(File::toPath).toList());
+        } catch (IOException invalidImports) {
+            throw new GradleException(
+                    "Cannot resolve local Lean module dependencies: " + invalidImports.getMessage(), invalidImports);
+        }
+        for (var module : modules) {
+            var relative = sourceDirectory.relativize(module.source());
+            var log = reportDirectory.resolve(relative).resolve("verification.log");
+            Files.createDirectories(log.getParent());
+            var output = outputDirectory.resolve(module.name().replace('.', File.separatorChar) + ".olean");
+            Files.createDirectories(output.getParent());
+            var command = new ArrayList<>(launcher);
+            command.addAll(List.of("-o", output.toString(), module.source().toString()));
+            int status = VerifierProcess.execute(
+                    getExecOperations(), command, sourceDirectory, log, null, List.of(), environment);
+            if (status != 0) {
+                failures++;
+                getLogger().error("{} failed (exit {}). See {}", relative, status, log);
+                if (Files.isRegularFile(log)) getLogger().error(Files.readString(log));
+            } else {
+                getLogger().info("{} passed. See {}", relative, log);
             }
         }
         return failures;
@@ -772,6 +820,7 @@ public abstract class VerificationTask extends DefaultTask {
         return switch (tool) {
             case ALLIUM -> List.of(specification.toString());
             case ALLOY -> List.of("-o", report.resolve("results").toString(), specification.toString());
+            case LEAN -> List.of(specification.toString());
             case TLC -> {
                 var arguments = new ArrayList<String>();
                 if (disableTraceFiles) {
@@ -803,8 +852,11 @@ public abstract class VerificationTask extends DefaultTask {
         Path distribution = getToolFile().get().getAsFile().toPath();
         if (getToolSha256().isPresent()) {
             try {
-                var actual = HexFormat.of()
-                        .formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(distribution)));
+                var actual = tool == Tool.LEAN
+                        ? LeanDistribution.archiveChecksum(distribution)
+                        : HexFormat.of()
+                                .formatHex(
+                                        MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(distribution)));
                 if (!actual.equalsIgnoreCase(getToolSha256().get()))
                     throw new GradleException("Verifier checksum mismatch: expected "
                             + getToolSha256().get() + ", got " + actual);
@@ -823,6 +875,21 @@ public abstract class VerificationTask extends DefaultTask {
                             getArchiveOperations(),
                             getLogger());
             return List.of(launcher.toString(), "check");
+        }
+        if (tool == Tool.LEAN) {
+            Path launcher = LeanDistribution.forHost()
+                    .provision(
+                            distribution,
+                            getToolVersion().getOrElse(LeanDistribution.VERSION),
+                            getToolDirectory().get().getAsFile().toPath(),
+                            getArchiveOperations(),
+                            getFileSystemOperations(),
+                            getLogger());
+            return List.of(
+                    launcher.toString(),
+                    "-DwarningAsError=true",
+                    "--root",
+                    getSourceDirectory().get().getAsFile().getAbsolutePath());
         }
         String java = Path.of(System.getProperty("java.home"), "bin", File.separatorChar == '\\' ? "java.exe" : "java")
                 .toString();

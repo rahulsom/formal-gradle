@@ -38,6 +38,19 @@ dependencyResolutionManagement {
             }
             filter { includeModule("org.juxt", "allium") }
         }
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    url = uri(
+                        providers.gradleProperty("formal.lean.downloadBaseUrl")
+                            .orElse("https://github.com/leanprover/lean4/releases/download").get()
+                    )
+                    patternLayout { artifact("v[revision]/lean-[revision]-[classifier].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("leanprover", "lean4") }
+        }
     }
 }
 // end::tool-repositories.settings[]

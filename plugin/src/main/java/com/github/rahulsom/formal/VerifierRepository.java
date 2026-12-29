@@ -14,6 +14,7 @@ final class VerifierRepository {
             case TLC -> "https://github.com/tlaplus/tlaplus/releases/download";
             case ALLIUM -> AlliumDistribution.DEFAULT_DOWNLOAD_BASE_URL;
             case ALLOY -> "https://repo.maven.apache.org/maven2/";
+            case LEAN -> "https://github.com/leanprover/lean4/releases/download";
         };
     }
 
@@ -32,11 +33,13 @@ final class VerifierRepository {
             case TLC -> "org.lamport";
             case ALLIUM -> "org.juxt";
             case ALLOY -> "org.alloytools";
+            case LEAN -> "leanprover";
         };
         var module = switch (tool) {
             case TLC -> "tla2tools";
             case ALLIUM -> "allium";
             case ALLOY -> "org.alloytools.alloy.dist";
+            case LEAN -> "lean4";
         };
         project.getRepositories().exclusiveContent(content -> {
             content.forRepository(() -> {
@@ -52,7 +55,9 @@ final class VerifierRepository {
                     repository.patternLayout(pattern -> pattern.artifact(
                             tool == VerificationTask.Tool.TLC
                                     ? "v[revision]/[artifact].[ext]"
-                                    : "v[revision]/[artifact]-[classifier].[ext]"));
+                                    : tool == VerificationTask.Tool.LEAN
+                                            ? "v[revision]/lean-[revision]-[classifier].[ext]"
+                                            : "v[revision]/[artifact]-[classifier].[ext]"));
                     repository.metadataSources(IvyArtifactRepository.MetadataSources::artifact);
                 });
             });

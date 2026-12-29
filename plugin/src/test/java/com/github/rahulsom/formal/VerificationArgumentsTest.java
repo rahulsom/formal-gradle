@@ -2,6 +2,7 @@ package com.github.rahulsom.formal;
 
 import static com.github.rahulsom.formal.VerificationTask.Tool.ALLIUM;
 import static com.github.rahulsom.formal.VerificationTask.Tool.ALLOY;
+import static com.github.rahulsom.formal.VerificationTask.Tool.LEAN;
 import static com.github.rahulsom.formal.VerificationTask.Tool.TLC;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,6 +26,13 @@ class VerificationArgumentsTest {
         Path specification = SOURCE.resolve("Counter.als");
         assertThat(VerificationTask.verificationArguments(ALLOY, specification, REPORT, false))
                 .isEqualTo(List.of("-o", REPORT.resolve("results").toString(), specification.toString()));
+    }
+
+    @Test
+    void passesTheLeanSpecificationAsOneArgument() {
+        Path specification = SOURCE.resolve("Counter.lean");
+        assertThat(VerificationTask.verificationArguments(LEAN, specification, REPORT, false))
+                .isEqualTo(List.of(specification.toString()));
     }
 
     @Test
