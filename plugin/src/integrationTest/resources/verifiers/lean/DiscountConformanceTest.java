@@ -1,28 +1,28 @@
 package sample;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.Map;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 public class DiscountConformanceTest {
     @Test
     public void matchesDiscountCasesFromLean() {
         try (var cases = DiscountCase.stream()) {
             var rows = cases.toList();
-            assertEquals("Cases from Lean", 16, rows.size());
+            assertEquals(16, rows.size(), "Cases from Lean");
             assertEquals(
-                    "Distinct inputs from Lean",
                     16,
                     rows.stream()
                             .map(row -> Map.entry(row.subtotalCents(), row.member()))
                             .distinct()
-                            .count());
+                            .count(),
+                    "Distinct inputs from Lean");
             for (var row : rows) {
                 assertEquals(
-                        row.toString(),
                         row.discountCents(),
-                        DiscountPolicy.discountCents(row.subtotalCents(), row.member()));
+                        DiscountPolicy.discountCents(row.subtotalCents(), row.member()),
+                        row.toString());
             }
         }
     }
