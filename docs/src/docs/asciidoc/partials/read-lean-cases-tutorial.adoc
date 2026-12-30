@@ -76,7 +76,7 @@ The test reads `DiscountCase.stream()`, checks that it contains 16 distinct inpu
 
 The build should succeed. Open `build/reports/lean/DiscountCases.lean/verification.log` to see the inputs and expected discounts used by JUnit.
 
-In `DiscountPolicy.java`, change `subtotalCents < 5_000` to `subtotalCents <= 5_000` and run `./gradlew test` again.
+In `DiscountPolicy.java`, change `subtotalCents < 5_000` to `+subtotalCents <= 5_000+` and run `./gradlew test` again.
 JUnit should fail on the member with a subtotal of exactly 5,000 cents. Lean expects a discount of 500 cents, while the changed Java method returns zero.
 Restore the original comparison and rerun `./gradlew test`.
 

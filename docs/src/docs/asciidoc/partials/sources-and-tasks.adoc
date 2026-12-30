@@ -4,13 +4,13 @@
 |===
 |Plugin |Sources |Task |Default version
 
-|Allium | `src/main/allium/**/*.allium` | `alliumCheck`, `alliumAnalyse`, `alliumPlan`, `alliumParse` | Allium 3.10.0
-|TLA+ | `src/main/tlaplus/**/*.cfg` and sibling `.tla` modules | `tlc` | TLC 1.7.4
-|Quint tests | `src/main/tlaplus/**/*.qnt` | `quint` | Quint 0.35.1
-|TLA+ symbolic checking | `src/main/tlaplus/**/*.tla` | `apalache` | Apalache 0.63.0
-|TLA+ proofs | `src/main/tlaplus/**/*.tla` | `tlaps` | TLAPS 1.6.0-pre
-|Alloy | `src/main/alloy/**/*.als` | `alloyCheck` | Alloy 6.2.0
-|Lean | `src/main/lean/**/*.lean` | `leanCheck` | Lean 4.37.1
+|Allium | `+src/main/allium/**/*.allium+` | `alliumCheck`, `alliumAnalyse`, `alliumPlan`, `alliumParse` | Allium 3.10.0
+|TLA+ | `+src/main/tlaplus/**/*.cfg+` and sibling `.tla` modules | `tlc` | TLC 1.7.4
+|Quint tests | `+src/main/tlaplus/**/*.qnt+` | `quint` | Quint 0.35.1
+|TLA+ symbolic checking | `+src/main/tlaplus/**/*.tla+` | `apalache` | Apalache 0.63.0
+|TLA+ proofs | `+src/main/tlaplus/**/*.tla+` | `tlaps` | TLAPS 1.6.0-pre
+|Alloy | `+src/main/alloy/**/*.als+` | `alloyCheck` | Alloy 6.2.0
+|Lean | `+src/main/lean/**/*.lean+` | `leanCheck` | Lean 4.37.1
 |OpenJML | Main Java source set and separate `.jml` specifications | `openjmlCheck`, `openjmlRacCompile`, `openjmlRacRun` | OpenJML 21.0.29
 |===
 
@@ -100,7 +100,7 @@ Proof-skipping launcher options are rejected.
 The task stages the source tree's `.tla` files once under `build/reports/tlaps/sources/` and shares that tree across the sequential proof runs.
 Legacy `.tlacache` files stay in this staged tree.
 Relative executable paths and `-I` include directories retain their meaning from the original module directory; includes within the source tree use their staged copies.
-Bare executable names still use `PATH`, and `-I +...` paths retain TLAPS's standard-library-relative lookup.
+Bare executable names still use `PATH`, and `+-I +...+` paths retain TLAPS's standard-library-relative lookup.
 Each module's `summary.log` and `verification.log` are saved under `build/reports/tlaps/modules/<source-relative-module-path>/`.
 
 ==== Alloy

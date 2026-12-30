@@ -2,8 +2,8 @@
 
 The Allium, TLA+, Alloy, and Lean plugins create extensions named `allium`, `tlaplus`, `alloy`, and `lean` respectively.
 The Java contract verifier uses the separate <<openjml-reference,OpenJML extension and task properties>>.
-Configure Gradle properties with `set(...)`; list properties also support `add(...)` and `addAll(...)`.
-Calling `set(...)` on a list replaces its defaults.
+Configure Gradle properties with `+set(...)+`; list properties also support `+add(...)+` and `+addAll(...)+`.
+Calling `+set(...)+` on a list replaces its defaults.
 Properties exposed by the shared extension only affect the verifiers listed below.
 
 ==== Shared extension options
@@ -19,7 +19,7 @@ Properties exposed by the shared extension only affect the verifiers listed belo
 
 |`includes`
 |All
-|Allium: `**/*.allium`; TLC: `**/*.cfg`; Alloy: `**/*.als`; Lean: `**/*.lean`
+|Allium: `+**/*.allium+`; TLC: `+**/*.cfg+`; Alloy: `+**/*.als+`; Lean: `+**/*.lean+`
 |Ant-style patterns relative to `sourceDirectory`.
 Custom patterns further restrict the language's files; they do not select files in another language.
 
@@ -99,7 +99,7 @@ Use language-specific overrides when models would otherwise produce the same Jav
 |`tlaplus`
 |`["-workers", "1", "-seed", "1", "-fp", "0", "-fpmem", "0.1"]`
 |TLC options before the plugin-generated model, metadata, and export arguments.
-Use `addAll(...)` to retain the defaults when adding options.
+Use `+addAll(...)+` to retain the defaults when adding options.
 Custom launchers do not use this list.
 Counterexample exports restrict which TLC options are allowed.
 

@@ -12,7 +12,7 @@ Shared TLC options such as `arguments`, `commandLine`, `includes`, and `exportSt
 |Task |`quint` |`apalache`
 |Lifecycle opt-in |`quintEnabled = false` |`apalacheEnabled = false`
 |Release |`quintVersion = "0.35.1"` |`apalacheVersion = "0.63.0"`
-|Includes |`quintIncludes = ["**/*.qnt"]` |`apalacheIncludes = ["**/*.tla"]`
+|Includes |`+quintIncludes = ["**/*.qnt"]+` |`+apalacheIncludes = ["**/*.tla"]+`
 |Excludes |`quintExcludes = []` |`apalacheExcludes = []`
 |Local launcher prefix |`quintCommandLine = []` |`apalacheCommandLine = []`
 |Subcommand and options |`quintArguments = ["test", "--seed=1", "--backend=typescript"]` |`apalacheArguments = ["check", "--length=10"]`

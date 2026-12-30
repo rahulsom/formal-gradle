@@ -18,8 +18,8 @@ include::{verifiers-dir}/AlliumStock.export[tag=allium-export-plan]
 `initial <field> <literal>` supplies a fixed pre-state value.
 `output <column> <field>` exports a state or derived field.
 `coverage <boolean-field>` requires both true and false outcomes across the input domain.
-`witness <name> <field=value,...>` requires a reachable result matching every selector.
-`map <column> <source=destination ...>`, `replace <column> <source> <destination>`, and `uppercase <column>` apply explicit formatting conversions; field names never select special application behavior.
+`+witness <name> <field=value,...>+` requires a reachable result matching every selector.
+`+map <column> <source=destination ...>+`, `replace <column> <source> <destination>`, and `uppercase <column>` apply explicit formatting conversions; field names never select special application behavior.
 Lists export as JSON arrays and Booleans as `TRUE` or `FALSE` before scalar formatting.
 Transforms on list-valued columns fail explicitly.
 

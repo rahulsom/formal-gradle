@@ -61,7 +61,7 @@ include::{verifiers-dir}/StockTest.java[tag=binding-stream,indent=0]
 This table example selects the `accepted`, `contents`, and `label` fields in its binding schema.
 Use `StockState.stream()` to read every state.
 The generated TLC companion is named after the module with a `Cases` suffix, such as `StockCases`.
-Its `matching(...)` method filters on raw TLC variables and returns the generated record type.
+Its `+matching(...)+` method filters on raw TLC variables and returns the generated record type.
 For example, if your model uses a Boolean `done` flag, select it explicitly and use `distinct()` to keep one copy of each record.
 The second selection filters on a raw integer variable named `record`.
 

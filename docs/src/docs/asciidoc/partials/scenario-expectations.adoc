@@ -12,7 +12,7 @@ Custom launchers and projects without binding consumers keep exports opt-in.
 
 ==== Java test inputs
 
-When `exportStates` is enabled and the Java plugin is applied, the standard `test` task depends on the verifier and tracks every `**/*.dump` and `**/*.tsv` file below the export directory.
+When `exportStates` is enabled and the Java plugin is applied, the standard `test` task depends on the verifier and tracks every `+**/*.dump+` and `+**/*.tsv+` file below the export directory.
 Adding another model export requires no extra test input declaration.
 The plugin passes `formal.<language>.exportDirectory` to the test JVM, using the configured directory or the default `build/formal/<language>`.
 Application tests resolve their model filenames relative to that directory:
