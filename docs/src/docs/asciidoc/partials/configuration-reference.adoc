@@ -54,9 +54,9 @@ Native Allium and Lean launchers and custom launchers do not use these arguments
 |Automatic for Java binding consumers; otherwise `false`
 |Wires the verification dependency and exported-file inputs into the standard Java `test` task when that task exists.
 Built-in launchers generate primary TLC states or Allium/Alloy tables; custom launchers must produce their own export files.
-Built-in Allium requires a sibling `.export` plan for every selected specification.
-Built-in Alloy exports models with a sibling plan and an `Export` command.
-The automatic default requires Java, enabled binding generation, a built-in launcher, and at least one selected model with a `.bindings` schema or explicit `bindingPackage` discovery.
+Built-in Allium requires an export plan for every selected specification; declare one with `-- @formal.export` comments.
+Built-in Alloy exports models with an export plan and an `Export` command; declare the plan with `// @formal.export` comments.
+The automatic default requires Java, enabled binding generation, a built-in launcher, and at least one selected model with `@formal.binding` comments or explicit `bindingPackage` discovery.
 The launcher is taken from the primary verification task, including task-specific `commandLine` overrides.
 Table models also need export plans; Allium requires plans for every selected specification.
 Set this property explicitly to override the automatic default.
@@ -81,11 +81,15 @@ It disables automatic state exports, while an explicit `exportStates` setting re
 
 |`bindingPackage`
 |Allium, TLC, Alloy, and Lean
-|Unset; schemas use a valid Java package from `project.group`, otherwise `formal.generated.<language>`
-|Overrides the package used by schemas.
-For Allium, TLC, and Alloy it also opts into binding discovery from selected specifications without schemas.
-A package declared in a sibling `.bindings` schema takes precedence.
-Group-derived package components follow the same identifier restrictions as binding schemas.
+|Unset; bindings use a valid Java package from `project.group`, otherwise `formal.generated.<language>`
+|Overrides the package used by bindings.
+For Allium and Alloy it also opts into binding discovery from selected specifications without binding directives.
+For TLC it infers bindings only for selected configurations with a same-named sibling module.
+Standalone TLC modules and modules selected only through grouped scenarios need explicit `\* @formal.binding` declarations.
+For standalone TLC modules, `includes` and `excludes` match the hypothetical same-named `.cfg` path even when that configuration file does not exist.
+For example, use `includes = ["Stock.cfg"]` to discover standalone `Stock.tla`; `includes = ["Stock.tla"]` does not select it.
+A package declared by `@formal.binding package` takes precedence.
+Group-derived package components follow the same identifier restrictions as binding directives.
 Use language-specific overrides when models would otherwise produce the same Java class names.
 |===
 
@@ -236,7 +240,7 @@ TLC and Alloy launch their resolved JARs directly and do not use this directory.
 
 |`verifyAlliumSnapshots`
 |`true` on `alliumCheck`; `false` on the other Allium command tasks
-|Checks sibling finite export plans and mutations, adding `parse` when needed.
+|Checks inline finite export plans and mutations, adding `parse` when needed.
 Enabling `exportStates` also requires this evaluation regardless of this setting.
 |===
 
@@ -269,10 +273,10 @@ The `StateBindingsTask` tasks write to the following directories and add them to
 * `generateAlloyBindings`: `build/generated/sources/alloy/test/java`.
 * `generateLeanBindings`: `build/generated/sources/lean/test/java`.
 
-Allium, TLC, and Alloy generation tasks use `generateBindings`, `bindingPackage`, source selection, and sibling schema/export files.
+Allium, TLC, and Alloy generation tasks use `generateBindings`, `bindingPackage`, source selection, and inline binding/export directives.
 The Java `test` task handles their exported-state dependencies.
-For Lean, sibling `.bindings` schemas opt selected `.lean` files into binding generation.
-When at least one selected file has a schema, generation runs `leanCheck` to validate the case tables before test compilation.
+For Lean, `-- @formal.binding` comments opt selected `.lean` files into binding generation.
+When at least one selected file has binding directives, generation runs `leanCheck` to validate the case tables before test compilation.
 When discovery finds no explicit or inferred bindings, Gradle skips generation and cleans up the task's previous generated sources.
 
 ==== Gradle properties and environment

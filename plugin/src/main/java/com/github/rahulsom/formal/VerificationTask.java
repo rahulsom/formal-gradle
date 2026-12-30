@@ -1,7 +1,9 @@
 package com.github.rahulsom.formal;
 
+import com.fasterxml.jackson.core.JsonFactory;
 import io.github.rahulsom.formal.support.AlliumCli;
 import io.github.rahulsom.formal.support.AlliumVerifier;
+import io.github.rahulsom.formal.support.ModelDirectives;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -16,10 +18,13 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -84,12 +89,13 @@ public abstract class VerificationTask extends DefaultTask {
                 .doNotCacheIf(
                         "The verifier can use undeclared inputs", task -> !((VerificationTask) task).canReuseResults());
         try {
-            getRunnerClasspath()
-                    .from(new File(VerificationTask.class
-                            .getProtectionDomain()
-                            .getCodeSource()
-                            .getLocation()
-                            .toURI()));
+            for (var runner : List.of(VerificationTask.class, ModelDirectives.class, JsonFactory.class)) {
+                getRunnerClasspath()
+                        .from(new File(runner.getProtectionDomain()
+                                .getCodeSource()
+                                .getLocation()
+                                .toURI()));
+            }
         } catch (URISyntaxException e) {
             throw new GradleException("Cannot locate verifier runner", e);
         }
@@ -471,6 +477,7 @@ public abstract class VerificationTask extends DefaultTask {
                         || usesTlcTraceOptions(getToolVersion().getOrElse("")));
         String monitoringClasspath =
                 tool == Tool.TLC && hasRunnableSpecification && canReuseResults() ? tlcMonitoringClasspath() : "";
+        var modules = new TlcModules();
         int failures;
         if (tool == Tool.LEAN && configuredCommand.isEmpty()) {
             failures = verifyLeanModules(sourceDirectory, reportDirectory.toPath(), specifications, launcher);
@@ -481,7 +488,8 @@ public abstract class VerificationTask extends DefaultTask {
                     exportRoot,
                     launcher,
                     disableTraceFiles,
-                    monitoringClasspath);
+                    monitoringClasspath,
+                    modules);
         } else {
             ProgressLogger progress = tool == Tool.TLC
                     ? getProgressLoggerFactory()
@@ -498,7 +506,8 @@ public abstract class VerificationTask extends DefaultTask {
                         disableTraceFiles,
                         exportRoot,
                         progress,
-                        monitoringClasspath);
+                        monitoringClasspath,
+                        modules);
             } finally {
                 if (progress != null) progress.completed();
             }
@@ -526,7 +535,8 @@ public abstract class VerificationTask extends DefaultTask {
             boolean disableTraceFiles,
             Path exportRoot,
             ProgressLogger progress,
-            String monitoringClasspath)
+            String monitoringClasspath,
+            TlcModules modules)
             throws IOException {
         int failures = 0;
         for (int index = 0; index < specifications.size(); index++) {
@@ -554,7 +564,8 @@ public abstract class VerificationTask extends DefaultTask {
                         log,
                         exportRoot,
                         onLine,
-                        monitoringClasspath);
+                        monitoringClasspath,
+                        modules);
             } catch (GradleException | IllegalArgumentException failure) {
                 if (Thread.currentThread().isInterrupted() || VerifierProcess.interrupted(failure)) throw failure;
                 Files.writeString(
@@ -570,7 +581,14 @@ public abstract class VerificationTask extends DefaultTask {
             } else {
                 failures++;
                 getLogger().error("{} failed (exit {}). See {}", relative, status, log);
-                if (Files.isRegularFile(log)) getLogger().error(Files.readString(log));
+                if (Files.isRegularFile(log)) {
+                    var output = Files.readString(log);
+                    if (usesAlloyRunner(tool))
+                        output = output.lines()
+                                .filter(line -> !line.startsWith(AlloyVerifier.MIGRATION_WARNING))
+                                .collect(Collectors.joining(System.lineSeparator()));
+                    if (!output.isEmpty()) getLogger().error(output);
+                }
             }
         }
         return failures;
@@ -632,7 +650,8 @@ public abstract class VerificationTask extends DefaultTask {
             Path log,
             Path exportRoot,
             Consumer<String> onLine,
-            String monitoringClasspath)
+            String monitoringClasspath,
+            TlcModules modules)
             throws IOException {
         if (tool == Tool.TLC && !getCommandLine().get().isEmpty()) {
             File moduleFile = tlcModuleFor(specification.toFile());
@@ -650,11 +669,22 @@ public abstract class VerificationTask extends DefaultTask {
             var failed = false;
             var commands = new ArrayList<>(getAlliumCommands().get());
             var name = specification.getFileName().toString().replaceFirst("[.]allium$", "");
-            var finite = Files.isRegularFile(specification.resolveSibling(name + ".export"));
-            var evaluateSnapshots = finite
-                    && (getVerifyAlliumSnapshots().get() || getExportStates().get());
-            if (getExportStates().get() && !finite)
-                throw new GradleException("Allium state export requires a sibling .export plan: " + specification);
+            var evaluateSnapshots = false;
+            ModelDirectives exports = null;
+            ModelDirectives mutations = null;
+            if (getVerifyAlliumSnapshots().get() || getExportStates().get()) {
+                var declarations = readAlliumDirectives(specification);
+                exports = declarations.get("export");
+                mutations = declarations.get("mutation");
+                evaluateSnapshots = exports.present();
+                if (!exports.present()) {
+                    mutations.warnIfLegacy(getLogger()::warn);
+                    if (getExportStates().get() || !mutations.lines().isEmpty()) {
+                        throw new GradleException(
+                                "Allium snapshot verification requires @formal.export directives: " + specification);
+                    }
+                }
+            }
             if (commands.isEmpty()) throw new GradleException("At least one Allium command is required");
             if (evaluateSnapshots && !commands.contains("parse")) commands.add("parse");
             for (var action : commands) {
@@ -682,16 +712,20 @@ public abstract class VerificationTask extends DefaultTask {
                             specification,
                             AlliumCli.readReport(report.resolve("parse.json"), 0),
                             report,
-                            output);
+                            output,
+                            exports,
+                            mutations,
+                            getLogger()::warn);
                     Files.writeString(
                             log,
                             "\nFinite snapshots checked: " + count + "; named mutations verified.\n",
+                            StandardOpenOption.CREATE,
                             StandardOpenOption.APPEND);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     throw new IOException("Allium verification interrupted", e);
                 } catch (IOException | IllegalArgumentException | IllegalStateException e) {
-                    Files.writeString(log, "\n" + e.getMessage(), StandardOpenOption.APPEND);
+                    Files.writeString(log, "\n" + e.getMessage(), StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                     getLogger().error(e.getMessage());
                     failed = true;
                 }
@@ -707,13 +741,12 @@ public abstract class VerificationTask extends DefaultTask {
                             report,
                             getTemporaryDir().toPath(),
                             exportRoot,
-                            monitoringClasspath)
+                            monitoringClasspath,
+                            modules)
                     .run(getExecOperations(), onLine);
         }
 
-        if (getCommandLine().get().isEmpty()
-                && tool == Tool.ALLOY
-                && (getRequireExpectations().get() || getExportStates().get())) {
+        if (usesAlloyRunner(tool)) {
             var command = new ArrayList<>(launcher);
             var source = getSourceDirectory().get().getAsFile().toPath();
             var relative = source.relativize(specification).getParent();
@@ -725,13 +758,31 @@ public abstract class VerificationTask extends DefaultTask {
                     destination.toString(),
                     specification.toString(),
                     getExportStates().get().toString()));
-            return execute(command, specification.getParent(), log);
+            return VerifierProcess.execute(getExecOperations(), command, specification.getParent(), log, line -> {
+                if (line.startsWith(AlloyVerifier.MIGRATION_WARNING))
+                    getLogger().warn(line.substring(AlloyVerifier.MIGRATION_WARNING.length()));
+            });
         }
 
         var command = new ArrayList<>(launcher);
         command.addAll(verificationArguments(tool, specification, report, disableTraceFiles));
 
         return execute(command, specification.getParent(), log);
+    }
+
+    private static Map<String, ModelDirectives> readAlliumDirectives(Path specification) {
+        try {
+            return ModelDirectives.readAll(
+                    specification, ModelDirectives.Language.ALLIUM, Set.of("export", "mutation"));
+        } catch (IOException failure) {
+            throw new GradleException(failure.getMessage(), failure);
+        }
+    }
+
+    private boolean usesAlloyRunner(Tool tool) {
+        return getCommandLine().get().isEmpty()
+                && tool == Tool.ALLOY
+                && (getRequireExpectations().get() || getExportStates().get());
     }
 
     private String tlcMonitoringClasspath() {
@@ -755,9 +806,13 @@ public abstract class VerificationTask extends DefaultTask {
             Path report,
             Path scratch,
             Path exports,
-            String monitoringClasspath) {
+            String monitoringClasspath,
+            TlcModules modules) {
+        var launch = modules.resolve(tlcModuleFor(specification.toFile()).toPath());
         return new TlcRun(
                 specification.toFile(),
+                launch.module(),
+                launch.argument(),
                 getSourceDirectory().get().getAsFile(),
                 report.toFile(),
                 scratch.toFile(),
@@ -776,7 +831,8 @@ public abstract class VerificationTask extends DefaultTask {
             Path exports,
             List<String> launcher,
             boolean disableTraceFiles,
-            String monitoringClasspath) {
+            String monitoringClasspath,
+            TlcModules modules) {
         var source = getSourceDirectory().get().getAsFile().toPath();
         var scratch = getTemporaryDir().toPath().resolve("configurations");
         var queue = getWorkerExecutor().noIsolation();
@@ -793,7 +849,8 @@ public abstract class VerificationTask extends DefaultTask {
                             reports.resolve(relative),
                             scratch.resolve(relative),
                             exports,
-                            monitoringClasspath);
+                            monitoringClasspath,
+                            modules);
                     queue.submit(TlcWork.class, parameters -> {
                         parameters.getRun().set(run);
                         parameters.getBatchId().set(batch);

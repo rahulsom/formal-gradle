@@ -4,8 +4,9 @@
 
 ==== Automatic export defaults
 
-Allium, TLA+, and Alloy projects with Java binding generation enabled automatically export states for selected models that have `.bindings` schemas or opt into discovery with an explicit `bindingPackage`.
+Allium, TLA+, and Alloy projects with Java binding generation enabled automatically export states for selected models that have `@formal.binding` comments or opt into discovery with an explicit `bindingPackage`.
 The launcher must be built in, and table models need export plans.
+TLC state dumps require a selected primary configuration with a same-named sibling module; a standalone module or grouped scenarios alone do not enable primary state dumps.
 For Allium, every selected specification must have a plan before the automatic default enables exports.
 Setting `exportStates` explicitly overrides this convention.
 Custom launchers and projects without binding consumers keep exports opt-in.

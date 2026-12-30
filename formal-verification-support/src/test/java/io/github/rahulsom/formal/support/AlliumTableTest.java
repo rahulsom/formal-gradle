@@ -4,18 +4,60 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class AlliumTableTest {
     @TempDir
     Path directory;
+
+    @Test
+    void preservesTheCheckedFailureForAMissingExportPlan() throws Exception {
+        var model = Files.writeString(directory.resolve("Stock.allium"), "entity Stock {}\n");
+        assertThatThrownBy(() -> AlliumVerifier.verify(
+                        directory.resolve("unused"),
+                        model,
+                        ast(),
+                        directory.resolve("reports"),
+                        directory.resolve("cases.tsv")))
+                .isInstanceOf(NoSuchFileException.class)
+                .hasMessageContaining("Stock.export");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,0", "false,2", "true,0", "true,2"})
+    void locatesMutationGuardsWithAnInvalidNumberOfAssignments(boolean legacy, int assignments) throws Exception {
+        var model = directory.resolve("Stock.allium");
+        var inlinePlan =
+                plan().stream().map(line -> "-- @formal.export " + line + "\n").collect(Collectors.joining());
+        var source = legacy ? directory.resolve("Stock.mutations") : model;
+        Files.writeString(
+                model,
+                (legacy ? "" : "-- @formal.mutation require_veto Invariant\n" + inlinePlan)
+                        + "require_veto: true\n".repeat(assignments));
+        if (legacy) {
+            Files.writeString(directory.resolve("Stock.export"), String.join("\n", plan()));
+            Files.writeString(source, "# mutation declarations\nrequire_veto Invariant\n");
+        }
+        assertThatThrownBy(() -> AlliumVerifier.verify(
+                        directory.resolve("unused"),
+                        model,
+                        ast(),
+                        directory.resolve("reports"),
+                        directory.resolve("cases.tsv")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContainingAll(source + ":" + (legacy ? 2 : 1), "exactly one true guard");
+    }
 
     private static List<String> plan() {
         return List.of(
@@ -36,6 +78,294 @@ class AlliumTableTest {
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "input bad\tname veto",
+                "output bad\tname passed",
+                "input bad\rname veto",
+                "output bad\nname passed"
+            })
+    void rejectsTsvDelimitersInExportColumnNames(String declaration) {
+        assertThatThrownBy(() -> AlliumTable.exportColumns(List.of(declaration)))
+                .hasMessageContainingAll("Export column", "TSV");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"input", "output"})
+    void locatesInvalidInlineExportColumnNames(String operation) throws Exception {
+        var model = Files.writeString(
+                directory.resolve("Stock.allium"), "\n-- @formal.export " + operation + " bad\tname passed\n");
+        assertThatThrownBy(() -> AlliumTable.readPlan(ModelDirectives.read(model, "export")))
+                .hasMessageContainingAll(model + ":2", "Export column", "TSV");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"replace passed TRUE bad\tvalue", "map passed TRUE=bad\tvalue"})
+    void rejectsTsvDelimitersInFinalLegacyTransformValues(String transform) {
+        var declarations = new ArrayList<>(plan());
+        declarations.add(transform);
+        assertThatThrownBy(
+                        () -> new AlliumTable(ast(), declarations).verifyAndExport(directory.resolve("cases.tsv"), ""))
+                .hasMessageContaining("TSV");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"map passed TRUE=bad\tvalue", "replace passed TRUE bad\tvalue"})
+    void allowsLegacyTransformsToRemoveIntermediateTabs(String transform) throws Exception {
+        var model = Files.writeString(directory.resolve("Stock.allium"), "entity Stock {}\n");
+        var declarations = new ArrayList<>(plan());
+        declarations.add(transform);
+        declarations.add("replace passed bad\tvalue yes");
+        Files.writeString(directory.resolve("Stock.export"), String.join("\n", declarations));
+        var output = directory.resolve("cases.tsv");
+        assertThat(AlliumVerifier.verify(
+                        directory.resolve("unused"), model, ast(), directory.resolve("reports"), output))
+                .isEqualTo(2);
+        assertThat(Files.readAllLines(output)).containsExactly("veto\tpassed", "FALSE\tyes", "TRUE\tFALSE");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\\t", "\\n", "\\r"})
+    void rejectsTsvDelimitersInExportedModelValues(String escape) throws Exception {
+        var fixture = Path.of(
+                AlliumTableTest.class.getResource("/allium/Example.parse.json").toURI());
+        var parsed = Files.writeString(
+                directory.resolve("parse.json"),
+                Files.readString(fixture).replace("\"done\"", "\"done" + escape + "\""));
+        var declarations = new ArrayList<>(plan());
+        declarations.add("output phase phase");
+        var table = new AlliumTable(AlliumCli.readReport(parsed, 0), declarations);
+        assertThatThrownBy(() -> table.verifyAndExport(directory.resolve("cases.tsv"), ""))
+                .hasMessageContainingAll("Export value for phase", "TSV");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\\t", "\\n", "\\r"})
+    void skipsFormattingSnapshotsThatAreNotCounterexamples(String escape) throws Exception {
+        var fixture = Path.of(
+                AlliumTableTest.class.getResource("/allium/Example.parse.json").toURI());
+        var parsed = Files.writeString(
+                directory.resolve("mutated.json"),
+                Files.readString(fixture).replace("\"bot\"", "\"bad" + escape + "value\""));
+        var model = AlliumCli.readReport(parsed, 0);
+        var entity = AlliumTable.map(AlliumTable.map(declarations(model).get(1)).get("Block"));
+        for (var item : AlliumTable.list(entity.get("items"))) {
+            var assignment = AlliumTable.map(AlliumTable.map(item).get("kind")).get("Assignment");
+            if (assignment instanceof Map<?, ?> field
+                    && AlliumTable.map(field.get("name")).get("name").equals("require_veto")) {
+                AlliumTable.map(assignment).put("value", Map.of("BoolLiteral", Map.of("value", false)));
+            }
+        }
+        var export = new ArrayList<>(plan());
+        export.add("output author author");
+        var output = directory.resolve("counterexample.tsv");
+        assertThat(new AlliumTable(model, export).verifyAndExport(output, "Veto"))
+                .isEqualTo(2);
+        assertThat(output).content().isEqualTo("veto\tpassed\tauthor\nTRUE\tTRUE\thuman\n");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,invalid", "true,invalid", "false,missing Invariant", "true,missing Invariant"})
+    void publishesNoTableWhenMutationVerificationFails(boolean existingOutput, String mutation) throws Exception {
+        var model = Files.writeString(
+                directory.resolve("Stock.allium"),
+                plan().stream().map(line -> "-- @formal.export " + line + "\n").collect(Collectors.joining())
+                        + "-- @formal.mutation " + mutation + "\n");
+        var output = directory.resolve("cases.tsv");
+        if (existingOutput) Files.writeString(output, "previous table\n");
+        assertThatThrownBy(() -> AlliumVerifier.verify(
+                        directory.resolve("unused"), model, ast(), directory.resolve("reports"), output))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(model.toString());
+        if (existingOutput) assertThat(output).content().isEqualTo("previous table\n");
+        else assertThat(output).doesNotExist();
+        try (var files = Files.list(directory)) {
+            assertThat(files.map(path -> path.getFileName().toString()))
+                    .noneMatch(name -> name.startsWith(".formal-allium-"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Stock.lean", "Stock.als", "Stock.tla", "Stock.ALLIUM", "Stock.model"})
+    void verifiesAlliumCommentsAfterCodeRegardlessOfFilename(String filename) throws Exception {
+        var model = Files.writeString(
+                directory.resolve(filename),
+                "entity Stock {}\n"
+                        + plan().stream()
+                                .map(line -> "-- @formal.export " + line + "\n")
+                                .collect(Collectors.joining()));
+        var output = directory.resolve("cases.tsv");
+        assertThat(AlliumVerifier.verify(
+                        directory.resolve("unused"), model, ast(), directory.resolve("reports"), output))
+                .isEqualTo(2);
+        assertThat(Files.readAllLines(output)).containsExactly("veto\tpassed", "FALSE\tTRUE", "TRUE\tFALSE");
+        Files.writeString(model, Files.readString(model) + "-- @formal.mutation invalid\n");
+        assertThatThrownBy(() -> AlliumVerifier.verify(
+                        directory.resolve("unused"), model, ast(), directory.resolve("reports"), output))
+                .hasMessageContainingAll(model.toString(), "Invalid mutation: invalid");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Stock.lean", "Stock.als", "Stock.tla", "Stock.ALLIUM", "Stock.model", "Stock.allium"})
+    void preservesHistoricalAlliumSidecarNamesRegardlessOfFilename(String filename) throws Exception {
+        var model = Files.writeString(directory.resolve(filename), "entity Stock {}\n");
+        var stem = filename.replaceFirst("\\.allium$", "");
+        var exports = Files.writeString(directory.resolve(stem + ".export"), String.join("\n", plan()));
+        var mutations = Files.writeString(directory.resolve(stem + ".mutations"), "# no mutations\n");
+        var warnings = new ArrayList<String>();
+        var output = directory.resolve("cases.tsv");
+        assertThat(AlliumVerifier.verify(
+                        directory.resolve("unused"), model, ast(), directory.resolve("reports"), output, warnings::add))
+                .isEqualTo(2);
+        assertThat(Files.readAllLines(output)).containsExactly("veto\tpassed", "FALSE\tTRUE", "TRUE\tFALSE");
+        assertThat(warnings)
+                .hasSize(2)
+                .allSatisfy(
+                        warning -> assertThat(warning).contains("-- @formal.").doesNotContain("Alloy", "preamble"));
+        assertThat(warnings.get(0)).contains(exports.toString());
+        assertThat(warnings.get(1)).contains(mutations.toString());
+    }
+
+    @Test
+    void verifiesWithTheCallersDeclarationsWithoutReadingThemAgain() throws Exception {
+        var model = Files.writeString(directory.resolve("Stock.allium"), "-- original model\n");
+        var sidecar = Files.writeString(directory.resolve("Stock.export"), String.join("\n", plan()));
+        var declarations = ModelDirectives.readAll(model, Set.of("export", "mutation"));
+        Files.writeString(model, "-- @formal.export invalid\n-- @formal.mutation invalid\n");
+        Files.delete(sidecar);
+        var output = directory.resolve("cases.tsv");
+        var warnings = new ArrayList<String>();
+        assertThat(AlliumVerifier.verify(
+                        directory.resolve("unused"),
+                        model,
+                        ast(),
+                        directory.resolve("reports"),
+                        output,
+                        declarations.get("export"),
+                        declarations.get("mutation"),
+                        warnings::add))
+                .isEqualTo(2);
+        assertThat(Files.readAllLines(output)).containsExactly("veto\tpassed", "FALSE\tTRUE", "TRUE\tFALSE");
+        assertThat(warnings).singleElement().asString().contains("Stock.export is deprecated");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,''", "true,''", "false,initial passed false", "true,initial passed false"})
+    void rejectsColumnlessPlansAtTheirSource(boolean inline, String plan) throws Exception {
+        var model = directory.resolve("Stock.allium");
+        var source = inline ? model : directory.resolve("Stock.export");
+        Files.writeString(
+                source, plan.isEmpty() ? "# no columns\n" : "\n" + (inline ? "-- @formal.export " : "") + plan + "\n");
+        assertThatThrownBy(() -> AlliumTable.readPlan(ModelDirectives.read(model, "export")))
+                .hasMessageContainingAll(source.toString(), "At least one export column is required");
+    }
+
+    @Test
+    void evaluatesInlineEnumLiteralsWithSignificantTrailingSpaces() throws Exception {
+        var fixture = Path.of(
+                AlliumTableTest.class.getResource("/allium/Example.parse.json").toURI());
+        var parsed = Files.writeString(
+                directory.resolve("parse.json"),
+                Files.readString(fixture).replace("\"inputs\"", "\"inputs  \"").replace("\"done\"", "\"done  \""));
+        var model = Files.writeString(
+                directory.resolve("Stock.allium"),
+                "-- @formal.export initial phase inputs  \n"
+                        + "-- @formal.export initial passed false\n"
+                        + "-- @formal.export input veto veto\n"
+                        + "-- @formal.export output passed passed\n"
+                        + "-- @formal.export witness Completed phase=done  \n");
+        var table = new AlliumTable(
+                AlliumCli.readReport(parsed, 0), AlliumTable.readPlan(ModelDirectives.read(model, "export")));
+        var output = directory.resolve("cases.tsv");
+        assertThat(table.verifyAndExport(output, "")).isEqualTo(2);
+        assertThat(Files.readAllLines(output)).containsExactly("veto\tpassed", "FALSE\tTRUE", "TRUE\tFALSE");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "false,input count",
+        "true,input count",
+        "false,map label missing",
+        "true,map label missing",
+        "false,replace label old",
+        "true,replace label old",
+        "false,witness Allowed veto",
+        "true,witness Allowed veto",
+        "false,witness Allowed =true",
+        "true,witness Allowed =true",
+        "false,witness Allowed veto=",
+        "true,witness Allowed veto="
+    })
+    void reportsMalformedExportDirectivesAtTheirSourceLine(boolean inline, String directive) throws Exception {
+        var model = directory.resolve("Stock.allium");
+        var source = inline ? model : directory.resolve("Stock.export");
+        Files.writeString(source, "\n" + (inline ? "-- @formal.export " : "") + directive + "\n");
+        assertThatThrownBy(() -> AlliumVerifier.verify(
+                        directory.resolve("unused"),
+                        model,
+                        Map.of(),
+                        directory.resolve("reports"),
+                        directory.resolve("cases.tsv")))
+                .hasMessageContaining(source + ":2:");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "false,map missing old=new,Unknown transform column: missing",
+        "true,map missing old=new,Unknown transform column: missing",
+        "false,replace missing old new,Unknown transform column: missing",
+        "true,replace missing old new,Unknown transform column: missing",
+        "false,uppercase missing,Unknown transform column: missing",
+        "true,uppercase missing,Unknown transform column: missing",
+        "false,output label other,Repeated export column: label",
+        "true,output label other,Repeated export column: label"
+    })
+    void reportsInvalidExportReferencesAtTheirSourceLine(boolean inline, String directive, String message)
+            throws Exception {
+        var model = directory.resolve("Stock.allium");
+        var source = inline ? model : directory.resolve("Stock.export");
+        var prefix = inline ? "-- @formal.export " : "";
+        Files.writeString(source, prefix + "output label field\n\n" + prefix + directive + "\n");
+        assertThatThrownBy(() -> AlliumTable.readPlan(ModelDirectives.read(model, "export")))
+                .hasMessageContaining(source + ":3: " + message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "\"\""})
+    void allowsAnEmptyReplacementInSourceAwarePlans(String destination) throws Exception {
+        var model = Files.writeString(
+                directory.resolve("Stock.allium"),
+                "-- @formal.export " + String.join("\n-- @formal.export ", plan())
+                        + "\n-- @formal.export replace passed TRUE " + destination + "\n");
+        var export = AlliumTable.readPlan(ModelDirectives.read(model, "export"));
+        assertThat(export).endsWith("replace passed TRUE ");
+        var output = directory.resolve("cases.tsv");
+        assertThat(new AlliumTable(ast(), export).verifyAndExport(output, "")).isEqualTo(2);
+        assertThat(Files.readAllLines(output)).containsExactly("veto\tpassed", "FALSE\t", "TRUE\tFALSE");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,quotes", "true,quotes", "false,unicode", "true,unicode"})
+    void preservesLiteralTransformValuesWhenMigratedInline(boolean inline, String transform) throws Exception {
+        var model = directory.resolve("Stock.allium");
+        var declarations = new ArrayList<>(plan());
+        declarations.add(
+                transform.equals("quotes")
+                        ? "replace passed TRUE " + (inline ? "json:\"\\\"\\\"\"" : "\"\"")
+                        : "map passed TRUE=value\u2003  ");
+        Files.writeString(
+                inline ? model : directory.resolve("Stock.export"),
+                declarations.stream()
+                        .map(line -> (inline ? "-- @formal.export " : "") + line)
+                        .collect(Collectors.joining("\n")));
+        var table = new AlliumTable(ast(), AlliumTable.readPlan(ModelDirectives.read(model, "export")));
+        var output = directory.resolve("cases.tsv");
+        assertThat(table.verifyAndExport(output, "")).isEqualTo(2);
+        var transformed = transform.equals("quotes") ? "\"\"" : "value\u2003";
+        assertThat(Files.readAllLines(output)).containsExactly("veto\tpassed", "FALSE\t" + transformed, "TRUE\tFALSE");
     }
 
     @Test

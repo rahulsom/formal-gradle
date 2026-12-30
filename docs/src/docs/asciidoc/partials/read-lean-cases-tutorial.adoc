@@ -17,15 +17,15 @@ The generator covers both membership statuses at eight subtotals. These include 
 For each input, it calls the same `discountCents` definition used in the proofs.
 `leanCheck` evaluates `#eval printDiscountCases` and captures the tab-separated header and case rows in `build/reports/lean/DiscountCases.lean/verification.log`.
 
-Create `src/main/lean/DiscountCases.bindings`.
+Place these comments at the start of `src/main/lean/DiscountCases.lean`, before its imports.
 
-[source,formalbindings]
+[source,lean]
 ----
-include::{verifiers-dir}/lean/DiscountCases.bindings[]
+include::{verifiers-dir}/lean/DiscountCaseBindings.lean[tag=tutorial-bindings]
 ----
 
-The sibling schema enables binding generation for `DiscountCases.lean`.
-It selects the `sample` package, names the Java record `DiscountCase`, and gives each selected table column its Java type.
+The binding directives enable binding generation for `DiscountCases.lean`.
+They select the `sample` package, name the Java record `DiscountCase`, and give each selected table column its Java type.
 
 ==== Wire the cases into JUnit
 
@@ -43,7 +43,7 @@ Keep the Lean configuration and append the following.
 include::{examples-dir}/tutorial-lean-conformance.gradle.kts[tag=tutorial-lean-conformance]
 ----
 
-Before compiling the Java tests, the Lean plugin runs `leanCheck` and uses the schema to generate `build/generated/sources/lean/test/java/sample/DiscountCase.java`.
+Before compiling the Java tests, the Lean plugin runs `leanCheck` and uses the binding directives to generate `build/generated/sources/lean/test/java/sample/DiscountCase.java`.
 The generated `DiscountCase.stream()` reads the Lean report and yields typed rows.
 Maven Central supplies JUnit and the plugin's Java test support dependency.
 

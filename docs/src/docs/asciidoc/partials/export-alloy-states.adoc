@@ -3,7 +3,7 @@
 === Check Alloy expectations and export a state table
 
 Declare `expect 0` or `expect 1` on every command.
-For an export, add a satisfiable command named `Export` and a sibling `<Module>.export` plan using the <<_alloy_command_expectations_and_exports,Alloy export plan reference>>.
+For an export, add a satisfiable command named `Export` with an explicit `expect 1` and `// @formal.export` comments in the model using the <<_alloy_command_expectations_and_exports,Alloy export plan reference>>.
 
 [source,kotlin]
 ----

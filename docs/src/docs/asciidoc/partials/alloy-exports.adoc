@@ -6,15 +6,30 @@ No commands, unspecified expectations, solver errors, and mismatched expectation
 Without either option, the existing Alloy CLI behavior is retained.
 The runner uses the version resolved from `alloyTool`; the distribution is not loaded into the Gradle daemon.
 
-A satisfiable command named `Export` can export data using a sibling `<Module>.export` plan when exports are enabled.
-Use a single command named `Export` in a model with an active export plan.
+A satisfiable command named `Export` can export data using `// @formal.export` comments in the model when exports are enabled.
+For an inline export plan, use a single command named `Export` with an explicit `expect 1`.
+Legacy sidecar plans retain their previous behavior: without an `Export` command, no table is produced.
 The result is `<Module>.states.tsv` under `build/formal/alloy`, preserving source-relative directories.
 Logs and satisfiable XML witnesses remain in the per-specification report directory.
-Each nonblank plan line contains an operation, a column name, and an expression or mapping.
+Each export directive contains an operation, a column name, and an expression or mapping.
 
-[source,formalexport]
+Compatibility change: a sidecar-only model such as `Stock.als.v2.als` must no longer provide both `Stock.export.v2.export` and `Stock.als.v2.export` when neither plan belongs to another Alloy model.
+Earlier verifier versions silently selected `Stock.export.v2.export`; verification now rejects the ambiguity.
+Before upgrading, identify the intended plan and check both sidecars for other consumers before removing either file.
+Multiple models can share a historical fallback even when none canonically owns it: `Stock.als.export.v2.als` and `Stock.export.als.v2.als` both fall back to `Stock.export.export.v2.export`.
+Migrate every other fallback consumer inline or give each its own canonical plan in the same change that removes the shared file.
+Then remove the unintended sidecar, or migrate the intended plan inline and remove both sidecars.
+If `Stock.export.v2.als` owns the historical plan and both sidecars exist, `Stock.als.v2.als` now selects `Stock.als.v2.export`; earlier versions selected `Stock.export.v2.export`.
+Compare these plans before upgrading and ensure the canonical sidecar contains the intended declarations.
+For the same model, the export filename changes from `Stock.states.tsv.v2.states.tsv` to `Stock.als.v2.states.tsv`, including when only the historical sidecar remains.
+Update scripts and readers that open the old filename.
+
+[source,alloy]
 ----
-include::{verifiers-dir}/AlloyStock.export[tag=alloy-export-plan]
+// @formal.export input availability Availability
+// @formal.export output available available
+// @formal.export strings contents artifacts availability
+// @formal.export map availability InStock=ready SoldOut=empty
 ----
 
 `input` enumerates singleton child signatures of the named parent signature.
@@ -26,6 +41,11 @@ The runner evaluates every input combination within the solved instance.
 Booleans use `TRUE` and `FALSE`; singleton atoms retain their names without instance suffixes.
 `map` applies explicit space-separated `source=destination` substitutions to the named column.
 `replace` applies a literal substitution, for example `replace display_name _ -`.
+Use `""` as the replacement destination to remove text, for example `replace label prefix_ ""`.
+Use `json:<JSON string>` to encode a literal replacement destination, for example `replace label old json:"\"\""` inserts two quote characters.
+Encode a destination beginning with `json:` the same way, for example `json:"json:value"`.
+Replacement destinations cannot contain tabs or line breaks because exports use TSV cells.
+Legacy sidecars treat replacement destinations literally; use this JSON form when migrating literal `""` or a `json:` prefix inline.
 Conversions depend on plan instructions, never on application field names or particular atom names.
 String-valued functions must be reachable from the export command so Alloy includes their string literals in the solved instance.
 These exports evaluate expressions over that instance; they do not enumerate every possible Alloy instance.

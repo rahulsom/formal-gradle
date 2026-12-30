@@ -216,7 +216,13 @@ abstract class VerificationPlugin implements Plugin<Project> {
         });
         var generated = project.files(exportFiles).builtBy(verify);
         var bindingsEnabled = registerBindings(
-                project, extension, verify, conformance.map(sources -> sources.get(ConformanceSources.BINDINGS)));
+                project,
+                extension,
+                verify,
+                conformance.map(sources -> sources.get(ConformanceSources.BINDINGS)),
+                conformance.map(sources -> sources.get(ConformanceSources.AUTOMATIC_EXPORTS)),
+                conformance.map(sources -> sources.get(ConformanceSources.VALIDATION)),
+                conformance.map(sources -> sources.get(ConformanceSources.VALIDATION_INPUTS)));
         var states = verify.flatMap(VerificationTask::getExportStates);
         var enabled = switch (tool) {
             case LEAN -> bindingsEnabled;
@@ -254,19 +260,27 @@ abstract class VerificationPlugin implements Plugin<Project> {
             Project project,
             VerificationExtension extension,
             TaskProvider<VerificationTask> verify,
-            Provider<List<String>> schemas) {
+            Provider<List<String>> schemas,
+            Provider<List<String>> primarySchemas,
+            Provider<List<String>> validation,
+            Provider<List<String>> validationInputs) {
         var format = StateBindings.Format.valueOf(tool.name());
         boolean lean = tool == VerificationTask.Tool.LEAN;
         var empty = project.files();
         var hasSchemas = schemas.map(paths -> !paths.isEmpty());
-        var bindingFiles = schemas.zip(extension.getSourceDirectory(), (paths, directory) -> {
-            if (paths.isEmpty()) return empty;
+        var inputPaths = schemas.zip(validationInputs, (paths, invalid) -> {
             var inputs = ConformanceSources.bindingInputs(paths, format);
-            return directory
-                    .getAsFileTree()
-                    .matching(patterns -> patterns.include(file -> file.isDirectory()
-                            || inputs.contains(file.getRelativePath().getPathString())));
+            inputs.addAll(invalid);
+            return inputs;
         });
+        var objects = project.getObjects();
+        var bindingFiles = inputPaths.zip(extension.getSourceDirectory(), (inputs, directory) -> {
+            if (inputs.isEmpty()) return empty;
+            return ConformanceSources.bindingFiles(directory, inputs, objects);
+        });
+        var externalBindingInputs = inputPaths.zip(
+                extension.getSourceDirectory(),
+                (inputs, directory) -> ConformanceSources.externalBindingInputs(directory, inputs));
         String language = tool.name().toLowerCase(Locale.ROOT);
         String taskSuffix = switch (tool) {
             case TLC -> "Tlc";
@@ -284,7 +298,12 @@ abstract class VerificationPlugin implements Plugin<Project> {
                     task.getBindingPackage().set(bindingPackage(project, extension));
                     task.getSourceDirectory().set(extension.getSourceDirectory());
                     task.getSchemaPaths().set(schemas);
+                    task.getValidationPaths().set(validation);
+                    if (tool == VerificationTask.Tool.TLC)
+                        task.getPrimarySchemaPaths().set(primarySchemas);
+                    else task.getPrimarySchemaPaths().set(List.of());
                     task.getBindingFiles().from(bindingFiles);
+                    task.getExternalBindingInputs().set(externalBindingInputs);
                     task.getOutputDirectory()
                             .set(project.getLayout()
                                     .getBuildDirectory()

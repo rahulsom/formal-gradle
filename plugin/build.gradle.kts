@@ -16,6 +16,7 @@ repositories {
 dependencies {
     implementation(project(":formal-verification-support"))
     implementation(libs.javapoet)
+    implementation(libs.jackson.core)
     compileOnly(libs.alloy)
     testImplementation(libs.alloy)
 }

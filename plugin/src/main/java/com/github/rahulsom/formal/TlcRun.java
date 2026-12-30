@@ -14,6 +14,8 @@ import org.gradle.process.ExecOperations;
 
 record TlcRun(
         File configuration,
+        File launchModule,
+        String moduleArgument,
         File sources,
         File reportDirectory,
         File scratchDirectory,
@@ -77,10 +79,10 @@ record TlcRun(
             Files.createDirectories(dump.getParent());
             command.addAll(List.of("-dump", dump.toString()));
         }
-        command.add(scenario.module().getFileName().toString());
+        command.add(moduleArgument());
         var relative = sources.toPath().relativize(specification);
-        var status =
-                VerifierProcess.execute(operations, command, scenario.module().getParent(), log, onLine);
+        var status = VerifierProcess.execute(
+                operations, command, launchModule.toPath().getParent(), log, onLine);
         var output = Files.readString(log);
         if (!scenario.accepts(status, output)) return 1;
         if (exportTrace) {

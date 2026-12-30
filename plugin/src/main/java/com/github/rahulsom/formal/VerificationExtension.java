@@ -101,7 +101,8 @@ public abstract class VerificationExtension {
      * Whether primary TLC configurations and Alloy or Allium export plans produce conformance data.
      * When enabled, Java tests depend on verification, track dump and TSV exports, and receive
      * {@code formal.<language>.exportDirectory}.
-     * Allium finite snapshot exports require sibling export plans.
+     * Allium finite snapshot exports require an export plan for each selected model,
+     * preferably declared with {@code @formal.export} comments.
      * Defaults to enabled for Java projects with generated binding consumers and eligible models,
      * unless binding generation is disabled or a custom launcher is configured.
      * All selected Allium specifications must have export plans for automatic exports.
@@ -111,16 +112,16 @@ public abstract class VerificationExtension {
     public abstract Property<Boolean> getExportStates();
 
     /**
-     * Generates Java test bindings for source-relative {@code *.bindings} schemas. Enabled by default.
+     * Generates Java test bindings from {@code @formal.binding} comments in selected models. Enabled by default.
      * @return whether to generate Java test bindings
      */
     public abstract Property<Boolean> getGenerateBindings();
 
     /**
      * Overrides the Java package and enables automatic binding discovery from selected specifications.
-     * Without this option, schemas use the project group when it is a valid Java package,
+     * Without this option, bindings use the project group when it is a valid Java package,
      * otherwise {@code formal.generated.<language>}.
-     * An explicit package declaration in a schema takes precedence.
+     * An explicit {@code @formal.binding package} declaration takes precedence.
      * @return the optional Java package override and source-discovery opt-in
      */
     public abstract Property<String> getBindingPackage();

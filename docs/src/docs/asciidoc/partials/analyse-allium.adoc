@@ -14,7 +14,8 @@ Run the task for the CLI command you need:
 These tasks are opt-in; Gradle's `check` lifecycle runs `alliumCheck`.
 Each task runs its named command and writes separate reports under `build/reports/<task>`.
 For example, parsing `src/main/allium/Stock.allium` writes `build/reports/alliumParse/Stock.allium/parse.json`.
-They do not evaluate sibling finite export plans unless state exports are explicitly enabled on that task.
+These tasks evaluate inline finite export plans and named mutations when `verifyAlliumSnapshots` or `exportStates` is explicitly enabled on that task.
+Set `verifyAlliumSnapshots` to `true` and `exportStates` to `false` to verify snapshots without publishing state exports.
 `alliumCheck` continues to parse and evaluate those plans automatically.
 
 Existing `allium.commands` configurations still select commands for `alliumCheck`.
