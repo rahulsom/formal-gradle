@@ -960,10 +960,12 @@ class VerificationPluginTest {
             configurations.named("formalVerificationSupport") { dependencies.clear() }
             dependencies {
                 testImplementation(files(uri("%s"), uri("%s")))
-                testImplementation("junit:junit:4.13.2")
+                testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
+                testRuntimeOnly("org.junit.platform:junit-platform-launcher")
                 testImplementation("org.assertj:assertj-core:3.27.7")
             }
             tlaplus { exportCounterexamples.set(true) }
+            tasks.test { useJUnitPlatform() }
             """.formatted(support, jackson));
 
         appendExample("generated-bindings.gradle.kts", "build.gradle.kts");
@@ -1459,13 +1461,15 @@ class VerificationPluginTest {
             configurations.named("formalVerificationSupport") { dependencies.clear() }
             dependencies {
                 testImplementation(files(uri("%s"), uri("%s")))
-                testImplementation("junit:junit:4.13.2")
+                testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
+                testRuntimeOnly("org.junit.platform:junit-platform-launcher")
                 testImplementation("org.assertj:assertj-core:3.27.7")
             }
             %s {
                 exportStates.set(true)
                 exportDirectory.set(layout.buildDirectory.dir("custom-exports"))
             }
+            tasks.test { useJUnitPlatform() }
             """.formatted(support, jackson, language));
         fixture("StockTest.java", "src/test/java/StockTest.java");
 
@@ -1667,8 +1671,15 @@ class VerificationPluginTest {
             }
             repositories { mavenCentral() }
             configurations.named("formalVerificationSupport") { dependencies.clear() }
-            dependencies { testImplementation("junit:junit:4.13.2"); testImplementation("org.assertj:assertj-core:3.27.7") }
-            tasks.test { systemProperty("expectExports", %s.exportStates.get()) }
+            dependencies {
+                testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
+                testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+                testImplementation("org.assertj:assertj-core:3.27.7")
+            }
+            tasks.test {
+                useJUnitPlatform()
+                systemProperty("expectExports", %s.exportStates.get())
+            }
             %s { commandLine.set(listOf("java", layout.projectDirectory.file("Export.java").asFile.absolutePath, exportDirectory.get().asFile.absolutePath)) }
             """.formatted(
                         javaFirst ? "java" : "", language, javaFirst ? "" : "java", language, language));
@@ -1690,7 +1701,7 @@ class VerificationPluginTest {
         if (language.equals("tlaplus")) Files.writeString(sources.resolve("Counter.cfg"), "fixture");
         var tests = Files.createDirectories(project.resolve("src/test/java"));
         Files.writeString(tests.resolve("ExportTest.java"), """
-            import org.junit.Test;
+            import org.junit.jupiter.api.Test;
             import static org.assertj.core.api.Assertions.assertThat;
             import java.io.File;
             public class ExportTest {

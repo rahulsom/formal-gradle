@@ -44,16 +44,20 @@ class EvidencePublicationConformanceTest {
                     exportStates.set(!providers.gradleProperty("disableExports").isPresent)
                 }
                 configurations.named("formalVerificationSupport") { dependencies.clear() }
-                dependencies { testImplementation("junit:junit:4.13.2") }
+                dependencies {
+                    testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
+                    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+                }
                 tasks.test {
+                    useJUnitPlatform()
                     systemProperty("revision", providers.gradleProperty("revision").getOrElse("1"))
                     systemProperty("disabled", providers.gradleProperty("disableExports").isPresent)
                 }
                 """);
         write("src/test/java/EvidenceTest.java", """
                 import java.nio.file.*;
-                import org.junit.Test;
-                import static org.junit.Assert.*;
+                import org.junit.jupiter.api.Test;
+                import static org.junit.jupiter.api.Assertions.*;
                 public class EvidenceTest {
                     @Test public void readsCurrentBatch() throws Exception {
                         String exported = System.getProperty("formal.tlaplus.exportDirectory");
@@ -88,7 +92,7 @@ class EvidencePublicationConformanceTest {
         }
 
         // Resolve JUnit without running TLC so the initial check and every replay share the offline cache key.
-        runner(false, "compileTestJava").build();
+        runner(false, "test", "--dry-run").build();
         assertThat(runner("test").build().task(":test").getOutcome()).isEqualTo(SUCCESS);
         assertPublished(expected.get("unchanged"));
         assertThat(runner("clean", "test").build().task(":tlc").getOutcome()).isEqualTo(FROM_CACHE);

@@ -195,7 +195,7 @@ class LeanIntegrationTest {
         var changedCases = test.buildAndFail();
         assertThat(changedCases.task(":generateLeanBindings").getOutcome()).isEqualTo(SUCCESS);
         assertThat(changedCases.task(":test").getOutcome()).isEqualTo(FAILED);
-        assertThat(junitReport).content().contains("expected:&lt;0&gt; but was:&lt;500&gt;");
+        assertThat(junitReport).content().contains("expected: &lt;0&gt; but was: &lt;500&gt;");
         Files.writeString(cases, correctCases);
 
         var correctImplementation = Files.readString(implementation);
@@ -204,7 +204,7 @@ class LeanIntegrationTest {
         var failing = test.buildAndFail();
         assertThat(failing.task(":leanCheck").getOutcome()).isEqualTo(SUCCESS);
         assertThat(failing.task(":test").getOutcome()).isEqualTo(FAILED);
-        assertThat(junitReport).content().contains("failures=\"1\"", "expected:&lt;500&gt; but was:&lt;0&gt;");
+        assertThat(junitReport).content().contains("failures=\"1\"", "expected: &lt;500&gt; but was: &lt;0&gt;");
 
         Files.writeString(implementation, correctImplementation);
         assertThat(test.build().task(":test").getOutcome()).isEqualTo(SUCCESS);
