@@ -18,7 +18,7 @@ See <<openjml>> for usage.
 |`arguments` |Empty list; additional compiler options shared by static checking and RAC compilation.
 |===
 
-Set `sources` with `setFrom(fileTree("src/main/java") { include("**/*.java"); exclude("**/Generated.java") })` to narrow verification.
+Set `sources` with `+setFrom(fileTree("src/main/java") { include("**/*.java"); exclude("**/Generated.java") })+` to narrow verification.
 Add separate specification roots with `specificationPath.from("src/main/jml")`.
 The compiler receives all selected Java files in one invocation, the main compile classpath, and existing specification directories through an OpenJML properties file.
 When the selected sources contain `module-info.java`, modular dependencies use `--module-path`, following `java.modularity.inferModulePath`.
@@ -37,7 +37,7 @@ The plugin supplies the managed launcher, checking mode, classpath, destination,
 A failed compilation removes partial output classes.
 |`openjmlRacRun` |`OpenJmlRunTask` |Depends on RAC compilation and resource processing, then invokes the bundled Java executable with OpenJML's runtime library and instrumented classes first on its classpath.
 Ordinary main classes are excluded from this classpath.
-Additional directories registered with `sourceSets.main.output.dir(...)` and their producer tasks are included.
+Additional directories registered with `+sourceSets.main.output.dir(...)+` and their producer tasks are included.
 |===
 
 The compiler and runtime tasks expose `sources`, `classpath`, `workingDirectory`, `reportDirectory`, and the managed `installationDirectory`.

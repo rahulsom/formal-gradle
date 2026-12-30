@@ -30,7 +30,7 @@ Create `src/main/java/Counter.java`.
 include::{verifiers-dir}/jml/Counter.java[]
 ----
 
-OpenJML reads the `/*@ ... @*/` block as JML.
+OpenJML reads the `+/*@ ... @*/+` block as JML.
 The `requires` clause restricts inputs to nonnegative integers below `Integer.MAX_VALUE`, so incrementing the input fits in a Java `int`.
 The `ensures` clause says that the returned value, written as `\result`, equals the input plus one.
 
