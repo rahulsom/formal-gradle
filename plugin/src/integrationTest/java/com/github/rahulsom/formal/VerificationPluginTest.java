@@ -57,7 +57,9 @@ class VerificationPluginTest {
         project = Files.createDirectory(temporaryDirectory.resolve("consumer project"))
                 .toRealPath();
         @Language("kotlin")
-        String settings = "rootProject.name = \"verification-consumer\"\n";
+        String settings = """
+            rootProject.name = "verification-consumer"
+            """;
         Files.writeString(project.resolve("settings.gradle.kts"), settings);
         appendExample("apply-local-plugins.gradle.kts", "build.gradle.kts");
     }
@@ -198,7 +200,7 @@ class VerificationPluginTest {
 
     @Test
     void independentAlloyAndAlliumEnginesAgreeOnEveryFiniteDecision() throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins {
                     id("io.github.rahulsom.formal.allium")
                     id("io.github.rahulsom.formal.alloy")
@@ -250,7 +252,7 @@ class VerificationPluginTest {
     @ValueSource(booleans = {false, true})
     void cachesTlcReportsAndExportsAndInvalidatesThemWhenAnImportedModuleChanges(boolean overrideSource)
             throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 tlaplus { repository(); exportStates.set(true) }
                 val overlappingOutputs = providers.gradleProperty("overlappingOutputs").isPresent
@@ -281,7 +283,7 @@ class VerificationPluginTest {
                 ====
                 """);
         writeTlcConfig(source.resolve("Counter.cfg"), "INIT Init\nNEXT Next\nINVARIANT Safe\nPROPERTY Live\n");
-        Files.writeString(project.resolve("settings.gradle.kts"), """
+        Files.writeString(project.resolve("settings.gradle.kts"), /* language=kotlin */ """
 
             buildCache { local { directory = file(".gradle/verification-cache") } }
             """, StandardOpenOption.APPEND);
@@ -319,7 +321,7 @@ class VerificationPluginTest {
 
     @Test
     void distinguishesFlatTlcSelectionsWithTheSameFilename() throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 tlaplus { repository() }
                 val selected = providers.gradleProperty("case").getOrElse("safe")
@@ -345,14 +347,14 @@ class VerificationPluginTest {
 
     @Test
     void rerunsTlcWhenAGroupedConfigurationResolvesAnExternalModule() throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 tlaplus {
                     repository()
                     sourceDirectory.set(layout.projectDirectory.dir("models/Counter"))
                 }
                 """);
-        Files.writeString(project.resolve("settings.gradle.kts"), """
+        Files.writeString(project.resolve("settings.gradle.kts"), /* language=kotlin */ """
 
                 buildCache { local { directory = file(".gradle/verification-cache") } }
                 """, StandardOpenOption.APPEND);
@@ -371,7 +373,7 @@ class VerificationPluginTest {
 
     @Test
     void rerunsTlcWhenJvmOptionsAreRemoved() throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 tlaplus { repository() }
                 """);
@@ -396,7 +398,7 @@ class VerificationPluginTest {
     @ParameterizedTest
     @CsvSource({"tlaplus,tlc", "alloy,alloyCheck", "allium,alliumCheck"})
     void publishesExportsOnlyForSuccessfulCurrentModels(String language, String task) throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.%s") }
                 %s { repository(); exportStates.set(true) }
                 """.formatted(language, language));
@@ -717,7 +719,9 @@ class VerificationPluginTest {
                 mirroredVersion.resolve("org.alloytools.alloy.dist-6.2.0-mirror.1.jar"),
                 project.resolve("tools/org.alloytools.alloy.dist.jar"));
         @Language("kotlin")
-        String settingsWithoutRepositories = "rootProject.name = \"verification-consumer\"\n";
+        String settingsWithoutRepositories = """
+            rootProject.name = "verification-consumer"
+            """;
         Files.writeString(project.resolve("settings.gradle.kts"), settingsWithoutRepositories);
         appendExample("tlaplus-local.gradle.kts", "build.gradle.kts");
         appendExample("alloy-local.gradle.kts", "build.gradle.kts");
@@ -958,7 +962,7 @@ class VerificationPluginTest {
                 .getCodeSource()
                 .getLocation()
                 .toURI();
-        Files.writeString(buildFile, build + """
+        Files.writeString(buildFile, build + /* language=kotlin */ """
 
             configurations.named("formalVerificationSupport") { dependencies.clear() }
             dependencies {
@@ -990,7 +994,7 @@ class VerificationPluginTest {
         var external = Files.createDirectories(project.resolve("external"));
         Files.writeString(external.resolve("External.tla"), "external");
         fixture("LegacyTlapsProcess.java", "tools/LegacyTlapsProcess.java");
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
 
                 tlaplus {
                     sourceDirectory.set(layout.projectDirectory.dir("proof sources"))
@@ -1026,7 +1030,7 @@ class VerificationPluginTest {
         writeTlaModel(models.resolve("Helper.tla"), "---- MODULE Helper ----\n====\n");
         writeTlaModel(models.getParent().resolve("Outside.tla"), "---- MODULE Outside ----\n====\n");
         fixture("TlapsProcess.java", "tools/TlapsProcess.java");
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
 
             tlaplus {
                 sourceDirectory.set(layout.projectDirectory.dir("proof sources"))
@@ -1129,9 +1133,12 @@ class VerificationPluginTest {
                 .doesNotExist();
         assertThat(traces.resolve("Unlocked.counterexample.dump")).isRegularFile();
         Files.writeString(buildFile, build);
-        Files.writeString(buildFile, "\ntlaplus { toolSha256.set(\"incorrect-digest\") }\n", StandardOpenOption.APPEND);
+        Files.writeString(buildFile, /* language=kotlin */ """
+
+            tlaplus { toolSha256.set("incorrect-digest") }
+            """, StandardOpenOption.APPEND);
         assertOutputContains(runner("tlc", "--offline").buildAndFail(), "Verifier checksum mismatch");
-        Files.writeString(buildFile, build + """
+        Files.writeString(buildFile, build + /* language=kotlin */ """
             tlaplus { arguments.addAll("-dfid", "1") }
             """);
         assertOutputContains(
@@ -1163,10 +1170,10 @@ class VerificationPluginTest {
             """);
         fixture("AlloyStock.export", "src/main/alloy/warehouse-é/Stock.export");
         appendExample("alloy-exports.gradle.kts", "build.gradle.kts");
-        Files.writeString(
-                project.resolve("build.gradle.kts"),
-                "\nalloy { jvmArguments.addAll(\"-Dfile.encoding=US-ASCII\", \"-Dsun.stdout.encoding=US-ASCII\") }\n",
-                StandardOpenOption.APPEND);
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
+
+                    alloy { jvmArguments.addAll("-Dfile.encoding=US-ASCII", "-Dsun.stdout.encoding=US-ASCII") }
+                    """, StandardOpenOption.APPEND);
         var result = runner("alloyCheck", "--configuration-cache").build();
         assertOutcome(result, ":alloyCheck", SUCCESS);
         assertThat(result.getOutput()).contains(models.resolve("Stock.export") + " is deprecated");
@@ -1226,7 +1233,7 @@ class VerificationPluginTest {
         Files.writeString(
                 buildFile,
                 "import com.github.rahulsom.formal.VerificationTask\n"
-                        + Files.readString(buildFile) + """
+                        + Files.readString(buildFile) + /* language=kotlin */ """
 
             tasks.named<VerificationTask>("%s") {
                 commandLine.set(listOf("java", "-version"))
@@ -1238,7 +1245,7 @@ class VerificationPluginTest {
         assertOutputContains(cachedCustom, "Reusing configuration cache.");
 
         useUpstreamRepositories();
-        Files.writeString(buildFile, """
+        Files.writeString(buildFile, /* language=kotlin */ """
 
             %s { commandLine.set(listOf("must-not-run")) }
             tasks.named<VerificationTask>("%s") { commandLine.set(emptyList()) }
@@ -1259,7 +1266,7 @@ class VerificationPluginTest {
         Files.writeString(
                 buildFile,
                 "import com.github.rahulsom.formal.VerificationTask\n"
-                        + Files.readString(buildFile) + """
+                        + Files.readString(buildFile) + /* language=kotlin */ """
 
             apply(plugin = "java")
             tasks.named<VerificationTask>("%s") {
@@ -1277,7 +1284,7 @@ class VerificationPluginTest {
         }
 
         useUpstreamRepositories();
-        Files.writeString(buildFile, """
+        Files.writeString(buildFile, /* language=kotlin */ """
 
             %s { commandLine.set(listOf("must-not-run")) }
             tasks.named<VerificationTask>("%s") { commandLine.set(emptyList()) }
@@ -1374,8 +1381,10 @@ class VerificationPluginTest {
     void clearsAutomaticExportsAndContinuesAfterUnreadableModelText(String language, String extension)
             throws IOException {
         useUpstreamRepositories();
-        Files.writeString(
-                project.resolve("build.gradle.kts"), "\napply(plugin = \"java\")\n", StandardOpenOption.APPEND);
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
+
+                    apply(plugin = "java")
+                    """, StandardOpenOption.APPEND);
         var source = Files.createDirectories(project.resolve("src/main/" + language));
         for (var name : List.of("A", "Z")) {
             var model = source.resolve(name + "." + extension);
@@ -1419,8 +1428,10 @@ class VerificationPluginTest {
         var model = project.resolve("src/main/allium/Stock.allium");
         inline(model, "export", fixtureText("AlliumStock.export"));
         inline(model, "binding", "accepted boolean\n");
-        Files.writeString(
-                project.resolve("build.gradle.kts"), "\napply(plugin = \"java\")\n", StandardOpenOption.APPEND);
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
+
+                    apply(plugin = "java")
+                    """, StandardOpenOption.APPEND);
         var check = runner("alliumCheck", "--configuration-cache");
         assertOutcome(check.build(), ":alliumCheck", SUCCESS);
         var exported = project.resolve("build/formal/allium/Stock.states.tsv");
@@ -1439,7 +1450,10 @@ class VerificationPluginTest {
         inline(model, "binding", "count string\n");
         inline(model, "export", "constant count value\n");
         var buildFile = project.resolve("build.gradle.kts");
-        Files.writeString(buildFile, "\napply(plugin = \"java\")\n", StandardOpenOption.APPEND);
+        Files.writeString(buildFile, /* language=kotlin */ """
+
+            apply(plugin = "java")
+            """, StandardOpenOption.APPEND);
         var check = runner("alloyCheck", "--configuration-cache");
         assertOutcome(check.build(), ":alloyCheck", SUCCESS);
         var exported = project.resolve("build/formal/alloy/Stock.states.tsv");
@@ -1558,7 +1572,7 @@ class VerificationPluginTest {
         Files.writeString(
                 buildFile,
                 "import com.github.rahulsom.formal.VerificationTask\n"
-                        + Files.readString(buildFile) + """
+                        + Files.readString(buildFile) + /* language=kotlin */ """
 
                 tasks.named<VerificationTask>("%s") { verifyAlliumSnapshots.set(true) }
                 """.formatted(task));
@@ -1591,8 +1605,9 @@ class VerificationPluginTest {
 
     @Test
     void validatesAnInvalidBindingSidecarWhenTheSelectedTlcModuleIsMissing() throws IOException {
-        Files.writeString(
-                project.resolve("build.gradle.kts"), "plugins { id(\"io.github.rahulsom.formal.tlaplus\") }\n");
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
+                    plugins { id("io.github.rahulsom.formal.tlaplus") }
+                    """);
         var models = Files.createDirectories(project.resolve("src/main/tlaplus"));
         Files.writeString(models.resolve("Stock.cfg"), "INIT Init\nNEXT Next\n");
         var sidecar = Files.createDirectory(models.resolve("Stock.bindings"));
@@ -1740,10 +1755,10 @@ class VerificationPluginTest {
         var model = project.resolve("src/main/tlaplus/Counter.tla");
         Files.createLink(model.resolveSibling("Alias.tla"), model);
         fixture("Passing.cfg", "src/main/tlaplus/Alias.cfg");
-        Files.writeString(
-                project.resolve("build.gradle.kts"),
-                "\ntlaplus { repository(); includes.set(listOf(\"Alias.cfg\")) }\n",
-                StandardOpenOption.APPEND);
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
+
+                    tlaplus { repository(); includes.set(listOf("Alias.cfg")) }
+                    """, StandardOpenOption.APPEND);
         var result = runner("tlc", "--configuration-cache").buildAndFail();
         assertOutcome(result, ":tlc", FAILED);
         assertOutputContains(result, "File name 'Alias' does not match", "Counter");
@@ -1762,7 +1777,7 @@ class VerificationPluginTest {
 
     @Test
     void discoversInlineTlcBindingsWithoutAConfigurationAndRemovesDeletedDeclarations() throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
             plugins {
                 java
                 id("io.github.rahulsom.formal.tlaplus")
@@ -1806,7 +1821,7 @@ class VerificationPluginTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void tracksBindingsForGroupedTlcModelsOutsideTheSourceDirectory(boolean inline) throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
             plugins { id("io.github.rahulsom.formal.tlaplus") }
             tlaplus { sourceDirectory.set(layout.projectDirectory.dir("models/Counter")) }
             """);
@@ -1837,11 +1852,11 @@ class VerificationPluginTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void invalidatesBindingCacheWhenSameNamedModelsExchangeDirectories(boolean external) throws IOException {
-        Files.writeString(project.resolve("settings.gradle.kts"), """
+        Files.writeString(project.resolve("settings.gradle.kts"), /* language=kotlin */ """
 
             buildCache { local { directory = file(".gradle/verification-cache") } }
             """, StandardOpenOption.APPEND);
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
             plugins { id("io.github.rahulsom.formal.tlaplus") }
             """);
         var source = external ? "models/Counter" : "src/main/tlaplus";
@@ -1879,7 +1894,7 @@ class VerificationPluginTest {
 
     @Test
     void generatesBindingsIndependentlyOfTlcAndRemovesDeletedBindings() throws Exception {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
             plugins {
                 java
                 id("io.github.rahulsom.formal.tlaplus")
@@ -2002,7 +2017,7 @@ class VerificationPluginTest {
                 .getCodeSource()
                 .getLocation()
                 .toURI();
-        Files.writeString(buildFile, build + """
+        Files.writeString(buildFile, build + /* language=kotlin */ """
             configurations.named("formalVerificationSupport") { dependencies.clear() }
             dependencies {
                 testImplementation(files(uri("%s"), uri("%s")))
@@ -2114,7 +2129,7 @@ class VerificationPluginTest {
                 .getCodeSource()
                 .getLocation()
                 .toURI();
-        Files.writeString(buildFile, build + """
+        Files.writeString(buildFile, build + /* language=kotlin */ """
             configurations.named("formalVerificationSupport") { dependencies.clear() }
             dependencies { testImplementation(files(uri("%s"))) }
             %s {
@@ -2124,7 +2139,7 @@ class VerificationPluginTest {
             }
             """.formatted(support, language));
         var tests = Files.createDirectories(project.resolve("src/test/java"));
-        Files.writeString(tests.resolve("StockFixture.java"), """
+        Files.writeString(tests.resolve("StockFixture.java"), /* language=JAVA */ """
             import sample.StockState;
             class StockFixture {
                 boolean ready(StockState state) { return state.ready(); }
@@ -2182,7 +2197,7 @@ class VerificationPluginTest {
         fixture("Valid.allium", "src/main/allium/Stock.allium");
         var owned = Files.createDirectories(project.resolve("launcher-exports")).resolve("owned.txt");
         Files.writeString(owned, "caller-owned");
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
 
             allium {
                 commandLine.set(listOf("java", "-version"))
@@ -2205,7 +2220,7 @@ class VerificationPluginTest {
     })
     void wiresExportedFilesIntoJavaTests(String language, String verifier, String model, boolean javaFirst)
             throws IOException {
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
             import com.github.rahulsom.formal.VerificationTask
 
             plugins {
@@ -2227,7 +2242,7 @@ class VerificationPluginTest {
             %s { commandLine.set(listOf("java", layout.projectDirectory.file("Export.java").asFile.absolutePath, exportDirectory.get().asFile.absolutePath)) }
             """.formatted(
                         javaFirst ? "java" : "", language, javaFirst ? "" : "java", language, language));
-        Files.writeString(project.resolve("Export.java"), """
+        Files.writeString(project.resolve("Export.java"), /* language=JAVA */ """
             import java.nio.file.*;
             public class Export {
                 public static void main(String[] args) throws Exception {
@@ -2244,7 +2259,7 @@ class VerificationPluginTest {
         Files.writeString(sources.resolve(model), "fixture");
         if (language.equals("tlaplus")) Files.writeString(sources.resolve("Counter.cfg"), "fixture");
         var tests = Files.createDirectories(project.resolve("src/test/java"));
-        Files.writeString(tests.resolve("ExportTest.java"), """
+        Files.writeString(tests.resolve("ExportTest.java"), /* language=JAVA */ """
             import org.junit.jupiter.api.Test;
             import static org.assertj.core.api.Assertions.assertThat;
             import java.io.File;
@@ -2287,11 +2302,14 @@ class VerificationPluginTest {
         Files.delete(directory.resolve("Extra.states.dump"));
         assertOutcome(runner("test", "--configuration-cache").build(), ":test", SUCCESS);
 
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(
+                project.resolve("build.gradle.kts"), /* language=kotlin */
+                """
 
             tasks.named<VerificationTask>("%s") { exportStates.set(false) }
             tasks.test { systemProperty("expectExports", false) }
-            """.formatted(verifier), StandardOpenOption.APPEND);
+            """.formatted(verifier),
+                StandardOpenOption.APPEND);
         for (var attempt = 0; attempt < 2; attempt++) {
             var taskDisabled = runner("test", "--configuration-cache").build();
             assertThat(taskDisabled.task(":" + verifier)).isNull();
@@ -2299,26 +2317,31 @@ class VerificationPluginTest {
         }
 
         Files.writeString(
-                project.resolve("build.gradle.kts"), """
+                project.resolve("build.gradle.kts"), /* language=kotlin */
+                """
 
             %s { exportStates.set(false) }
             tasks.named<VerificationTask>("%s") { exportStates.set(true) }
             tasks.test { systemProperty("expectExports", true) }
-            """.formatted(language, verifier), StandardOpenOption.APPEND);
+            """.formatted(language, verifier),
+                StandardOpenOption.APPEND);
         for (var attempt = 0; attempt < 2; attempt++) {
             var taskEnabled = runner("test", "--configuration-cache").build();
             assertOutcome(taskEnabled, ":" + verifier, SUCCESS);
             if (attempt > 0) assertOutputContains(taskEnabled, "Reusing configuration cache.");
         }
 
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(
+                project.resolve("build.gradle.kts"), /* language=kotlin */
+                """
 
             tasks.named<VerificationTask>("%s") {
                 exportDirectory.set(layout.buildDirectory.dir("task-exports"))
                 commandLine.set(listOf("java", layout.projectDirectory.file("Export.java").asFile.absolutePath, exportDirectory.get().asFile.absolutePath))
             }
             tasks.test { systemProperty("expectDirectory", "build/task-exports") }
-            """.formatted(verifier), StandardOpenOption.APPEND);
+            """.formatted(verifier),
+                StandardOpenOption.APPEND);
         for (var attempt = 0; attempt < 2; attempt++) {
             var relocated = runner("test", "--configuration-cache").build();
             assertOutcome(relocated, ":" + verifier, SUCCESS);
@@ -2339,13 +2362,12 @@ class VerificationPluginTest {
         Files.createDirectories(distribution.getParent());
         Files.writeString(distribution, "mirror distribution");
         if (language.equals("alloy")) {
-            Files.writeString(distribution.resolveSibling("org.alloytools.alloy.dist-99.pom"), """
+            Files.writeString(distribution.resolveSibling("org.alloytools.alloy.dist-99.pom"), /* language=XML */ """
                 <project><modelVersion>4.0.0</modelVersion><groupId>org.alloytools</groupId>
                 <artifactId>org.alloytools.alloy.dist</artifactId><version>99</version></project>
                 """);
         }
-        Files.writeString(
-                project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
             plugins { id("io.github.rahulsom.formal.%s") }
             %s { repository(layout.projectDirectory.dir("mirror").asFile.toURI().toString()) }
             dependencies { add("%sTool", "%s") }
@@ -2353,7 +2375,8 @@ class VerificationPluginTest {
                 from(configurations.named("%sTool"))
                 into(layout.buildDirectory.dir("resolved"))
             }
-            """.formatted(language, language, language, coordinate, language));
+            """.formatted(
+                        language, language, language, coordinate, language));
         assertOutcome(runner("resolveTool", "--configuration-cache").build(), ":resolveTool", SUCCESS);
         assertThat(Files.readString(project.resolve("build/resolved/" + distribution.getFileName())))
                 .isEqualTo("mirror distribution");
@@ -2422,11 +2445,13 @@ class VerificationPluginTest {
                 .getLocation()
                 .toURI();
         Files.writeString(
-                project.resolve("build.gradle.kts"), """
+                project.resolve("build.gradle.kts"), /* language=kotlin */
+                """
 
             configurations.named("formalVerificationSupport") { dependencies.clear() }
             dependencies { testImplementation(files(uri("%s"), uri("%s"))) }
-            """.formatted(support, jackson), StandardOpenOption.APPEND);
+            """.formatted(support, jackson),
+                StandardOpenOption.APPEND);
     }
 
     private void useSupportLibrary(boolean published) throws IOException {

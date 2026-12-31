@@ -39,8 +39,10 @@ class RacEvidenceConformanceTest {
         assertThat(expected).containsOnlyKeys("succeeded", "failed", "interrupted", "missingMain");
         var modular = mode.equals("module");
         installCompilerFixture();
-        write("settings.gradle.kts", "rootProject.name = \"rac-evidence\"\n");
-        write("build.gradle.kts", """
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "rac-evidence"
+            """);
+        write("build.gradle.kts", /* language=kotlin */ """
                 plugins { application; id("io.github.rahulsom.formal.openjml") }
                 application {
                     mainClass.set("example.Main")
@@ -50,7 +52,7 @@ class RacEvidenceConformanceTest {
                 dependencies { runtimeOnly(files("ordinary-classes")) }
                 """.formatted(modular ? "mainModule.set(\"app\")" : ""));
         if (modular) write("src/main/java/module-info.java", "module app {}\n");
-        var ordinary = write("ordinary-src/example/Main.java", """
+        var ordinary = write("ordinary-src/example/Main.java", /* language=JAVA */ """
                 package example;
                 public class Main {
                     public static void main(String[] args) { System.out.println("ordinary-main"); }
@@ -95,7 +97,7 @@ class RacEvidenceConformanceTest {
     }
 
     private static String application(String marker) {
-        return """
+        return /* language=JAVA */ """
                 package example;
                 public class Main {
                     public static void main(String[] args) { System.out.println("%s-main"); }
@@ -110,7 +112,7 @@ class RacEvidenceConformanceTest {
         Files.createDirectories(archive.getParent());
         var javaHome = Path.of(System.getProperty("java.home")).resolve("bin");
         try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
-            entry(zip, "openjml", """
+            entry(zip, "openjml", /* language="Shell Script" */ """
                     #!/bin/sh
                     set -eu
                     for argument in "$@"; do

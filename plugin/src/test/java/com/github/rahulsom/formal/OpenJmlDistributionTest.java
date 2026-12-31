@@ -61,7 +61,7 @@ class OpenJmlDistributionTest {
 
     @Test
     void selectsOnlyTheMatchingAssetDigest() throws IOException {
-        var metadata = """
+        var metadata = /* language=JSON */ """
                 {"assets":[{"name":"other","digest":"sha256:%s"},
                 {"name":"openjml-macos-arm64-21.0.29.zip","digest":"sha256:%s"}]}
                 """.formatted("cd".repeat(32), "AB".repeat(32));
@@ -70,13 +70,11 @@ class OpenJmlDistributionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "not json",
-                "{}",
-                "{\"assets\":[]}",
-                "{\"assets\":[{\"name\":\"openjml-macos-arm64-21.0.29.zip\",\"digest\":\"sha256:bad\"}]}"
-            })
+    @ValueSource(strings = {"not json", "{}", /* language=JSON */ """
+                    {"assets":[]}\
+                    """, /* language=JSON */ """
+                    {"assets":[{"name":"openjml-macos-arm64-21.0.29.zip","digest":"sha256:bad"}]}\
+                    """})
     void rejectsMissingOrInvalidReleaseDigests(String metadata) {
         assertThatThrownBy(() -> distribution().checksumFromGitHubRelease(new StringReader(metadata), "21.0.29"))
                 .isInstanceOf(IOException.class);

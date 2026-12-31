@@ -24,8 +24,10 @@ class LegacyTlapsProvisioningTest {
     @Test
     void provisionsThePublishedInstallerAndRejectsFailedAndIncompleteProofs() throws IOException {
         assumeTrue(System.getProperty("os.arch").matches("amd64|x86_64"));
-        Files.writeString(project.resolve("settings.gradle.kts"), "rootProject.name = \"legacy-tlaps\"\n");
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("settings.gradle.kts"), /* language=kotlin */ """
+            rootProject.name = "legacy-tlaps"
+            """);
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 tlaplus {
                     tlapsRepository()
@@ -36,7 +38,7 @@ class LegacyTlapsProvisioningTest {
         var sources = Files.createDirectories(project.resolve("src/main/tlaplus/nested"));
         Files.writeString(sources.resolve("Helper.tla"), "---- MODULE Helper ----\nBound == 2\n====\n");
         var proof = sources.resolve("Proof.tla");
-        Files.writeString(proof, """
+        Files.writeString(proof, /* language=TLA+ */ """
                 ---- MODULE Proof ----
                 EXTENDS Naturals, TLAPS, Helper
                 THEOREM Arithmetic == Bound + 1 = 3

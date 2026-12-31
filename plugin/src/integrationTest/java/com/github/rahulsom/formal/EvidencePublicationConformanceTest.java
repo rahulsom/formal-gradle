@@ -29,11 +29,11 @@ class EvidencePublicationConformanceTest {
         assertThat(expected)
                 .containsOnlyKeys("unchanged", "changed", "lateFailure", "cancelled", "publishFailure", "disabled");
 
-        write("settings.gradle.kts", """
+        write("settings.gradle.kts", /* language=kotlin */ """
                 rootProject.name = "evidence-publication"
                 buildCache { local { directory = settingsDir.resolve("verification-cache") } }
                 """);
-        write("build.gradle.kts", """
+        write("build.gradle.kts", /* language=kotlin */ """
                 plugins {
                     java
                     id("io.github.rahulsom.formal.tlaplus")
@@ -54,7 +54,7 @@ class EvidencePublicationConformanceTest {
                     systemProperty("disabled", providers.gradleProperty("disableExports").isPresent)
                 }
                 """);
-        write("src/test/java/EvidenceTest.java", """
+        write("src/test/java/EvidenceTest.java", /* language=JAVA */ """
                 import java.nio.file.*;
                 import org.junit.jupiter.api.Test;
                 import static org.junit.jupiter.api.Assertions.*;
@@ -79,7 +79,7 @@ class EvidencePublicationConformanceTest {
                 """);
         importRevision(1, true);
         for (var name : List.of("A", "Z")) {
-            write("src/main/tlaplus/" + name + ".tla", """
+            write("src/main/tlaplus/" + name + ".tla", /* language=TLA+ */ """
                     ---- MODULE %s ----
                     EXTENDS Shared
                     VARIABLE revision
@@ -87,7 +87,8 @@ class EvidencePublicationConformanceTest {
                     Next == UNCHANGED revision
                     Valid == %s
                     ====
-                    """.formatted(name, name.equals("A") ? "TRUE" : "Allowed"));
+                    """.formatted(
+                            name, name.equals("A") ? "TRUE" : "Allowed"));
             write("src/main/tlaplus/" + name + ".cfg", "INIT Init\nNEXT Next\nINVARIANT Valid\n");
         }
 
@@ -142,7 +143,7 @@ class EvidencePublicationConformanceTest {
     }
 
     private void importRevision(int revision, boolean allowed) throws IOException {
-        write("src/main/tlaplus/Shared.tla", """
+        write("src/main/tlaplus/Shared.tla", /* language=TLA+ */ """
                 ---- MODULE Shared ----
                 Revision == %d
                 Allowed == %s

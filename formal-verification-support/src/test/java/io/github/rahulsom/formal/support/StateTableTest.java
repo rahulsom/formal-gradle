@@ -20,8 +20,10 @@ class StateTableTest {
     @Test
     void preservesEmptyFieldsAndFixtureLists() throws Exception {
         var table = directory.resolve("fixture.tsv");
-        Files.writeString(
-                table, "scenario\tfiles\tbranch\n" + "mixed\t[\"build.gradle\",\"path, with spaces.java\"]\t\n");
+        Files.writeString(table, """
+                    scenario\tfiles\tbranch
+                    mixed\t["build.gradle","path, with spaces.java"]\t
+                    """);
         var states = StateTable.read(table, List.of("scenario", "files", "branch"));
         assertThat(states).hasSize(1);
         assertThat(states.get(0).get("branch")).isEqualTo("");

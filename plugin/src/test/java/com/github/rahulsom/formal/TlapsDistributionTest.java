@@ -85,7 +85,7 @@ class TlapsDistributionTest {
     @ValueSource(strings = {"https://mirror.example/tlaps", "https://mirror.example/tlaps/"})
     void selectsOnlyTheRequestedAssetDigest(String baseUrl) throws IOException {
         var distribution = TlapsDistribution.forPlatform("Linux", "amd64");
-        var metadata = """
+        var metadata = /* language=JSON */ """
                 {"assets": [
                     {"name":"tlapm-1.6.0-pre-arm64-darwin.tar.gz","digest":"sha256:%s"},
                     {"name":"tlapm-1.6.0-pre-x86_64-linux-gnu.tar.gz","digest":"sha256:%s"}
@@ -98,13 +98,11 @@ class TlapsDistributionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "{}",
-                "{\"assets\":[]}",
-                "{\"assets\":[{\"name\":\"tlapm-1.6.0-pre-x86_64-linux-gnu.tar.gz\",\"digest\":\"sha256:bad\"}]}",
-                "not json"
-            })
+    @ValueSource(strings = {"{}", /* language=JSON */ """
+                    {"assets":[]}\
+                    """, /* language=JSON */ """
+                    {"assets":[{"name":"tlapm-1.6.0-pre-x86_64-linux-gnu.tar.gz","digest":"sha256:bad"}]}\
+                    """, "not json"})
     void rejectsMissingOrMalformedChecksums(String metadata) {
         var distribution = TlapsDistribution.forPlatform("Linux", "amd64");
         assertThat(catchThrowable(

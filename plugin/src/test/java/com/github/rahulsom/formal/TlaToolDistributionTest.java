@@ -34,7 +34,7 @@ class TlaToolDistributionTest {
     @ParameterizedTest
     @CsvSource({"quint,quint-linux-amd64", "apalache,apalache-2.0.0-test.zip"})
     void readsOnlyTheSelectedReleaseAssetDigest(String name, String filename) throws IOException {
-        var metadata = """
+        var metadata = /* language=JSON */ """
                 {"assets":[
                   {"name":"other-asset","digest":"sha256:%s"},
                   {"name":"%s","digest":"sha256:%s"}
@@ -45,13 +45,11 @@ class TlaToolDistributionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "{}",
-                "{\"assets\":[]}",
-                "not json",
-                "{\"assets\":[{\"name\":\"quint-linux-amd64\",\"digest\":\"sha256:bad\"}]}"
-            })
+    @ValueSource(strings = {"{}", /* language=JSON */ """
+                    {"assets":[]}\
+                    """, "not json", /* language=JSON */ """
+                    {"assets":[{"name":"quint-linux-amd64","digest":"sha256:bad"}]}\
+                    """})
     void rejectsMissingOrMalformedReleaseDigests(String metadata) {
         assertThatThrownBy(() -> distribution("quint").checksumFromGitHubRelease(new StringReader(metadata), VERSION))
                 .isInstanceOf(IOException.class);

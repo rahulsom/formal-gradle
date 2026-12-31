@@ -82,7 +82,7 @@ class TlcScenarioTest {
 
     @Test
     void allowsAliasMentionsInStringsAndComments() throws Exception {
-        var file = Files.writeString(root.resolve("Unsafe.counterexample.cfg"), """
+        var file = Files.writeString(root.resolve("Unsafe.counterexample.cfg"), /* language="TLC config" */ """
                 CONSTANT message = "escaped \\"ALIAS\\" text"
                 (* ALIAS Ignored *)
                 \\* ALIAS AlsoIgnored
@@ -107,7 +107,7 @@ class TlcScenarioTest {
 
     @Test
     void ignoresNestedBlockCommentsButPreservesQuotedCommentMarkers() throws Exception {
-        var file = Files.writeString(root.resolve("Unsafe.counterexample.cfg"), """
+        var file = Files.writeString(root.resolve("Unsafe.counterexample.cfg"), /* language="TLC config" */ """
                 (*
                 INVARIANT Old
                 (*

@@ -93,7 +93,7 @@ class OpenJmlExecutionTest {
         var classes =
                 Files.createDirectories(directory.resolve(nativeRuntime ? "classes café 日本語" : "classes with spaces"));
         var source = directory.resolve("Echo.java");
-        Files.writeString(source, """
+        Files.writeString(source, /* language=JAVA */ """
                 import java.nio.charset.StandardCharsets;
                 import java.util.Base64;
                 public class Echo {

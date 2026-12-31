@@ -18,14 +18,24 @@ class AlliumCliTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "{\"diagnostics\":[{\"severity\":\"error\"}]}",
-                "{\"diagnostics\":[{\"severity\":\"Error\"}]}",
-                "{\"findings\":[{\"reason\":\"cycle\"}]}",
-                "{\"diagnostics\":{}}",
+                /* language=JSON */ """
+                    {"diagnostics":[{"severity":"error"}]}\
+                    """,
+                /* language=JSON */ """
+                    {"diagnostics":[{"severity":"Error"}]}\
+                    """,
+                /* language=JSON */ """
+                    {"findings":[{"reason":"cycle"}]}\
+                    """,
+                /* language=JSON */ """
+                    {"diagnostics":{}}\
+                    """,
                 "[]",
                 "{} {}",
                 "{",
-                "{\"module\":1,\"module\":2}"
+                /* language=JSON */ """
+                    {"module":1,"module":2}\
+                    """
             })
     void rejectsErrorsFindingsAndMalformedReportsEvenOnZeroExit(String json) throws Exception {
         var report = Files.writeString(directory.resolve("result.json"), json);
@@ -34,9 +44,9 @@ class AlliumCliTest {
 
     @Test
     void preservesAstAndAllowsWarningsButRejectsProcessFailures() throws Exception {
-        var report = Files.writeString(
-                directory.resolve("parse.json"),
-                "{\"module\":{\"declarations\":[true,null,7,\"name\"]},\"diagnostics\":[{\"severity\":\"warning\"}]}");
+        var report = Files.writeString(directory.resolve("parse.json"), /* language=JSON */ """
+                    {"module":{"declarations":[true,null,7,"name"]},"diagnostics":[{"severity":"warning"}]}\
+                    """);
         assertThat(AlliumCli.readReport(report, 0).containsKey("module")).isTrue();
         assertThatThrownBy(() -> AlliumCli.readReport(report, 1)).isInstanceOf(IOException.class);
     }

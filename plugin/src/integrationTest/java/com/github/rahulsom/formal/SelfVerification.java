@@ -44,8 +44,10 @@ final class SelfVerification {
                         Files.copy(model, target);
                     }
                 }
-                Files.writeString(project.resolve("settings.gradle.kts"), "rootProject.name = \"self-verification\"\n");
-                Files.writeString(project.resolve("build.gradle.kts"), """
+                Files.writeString(project.resolve("settings.gradle.kts"), /* language=kotlin */ """
+                    rootProject.name = "self-verification"
+                    """);
+                Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                     plugins {
                         id("io.github.rahulsom.formal.tlaplus")
                     }

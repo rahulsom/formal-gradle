@@ -34,7 +34,7 @@ class LeanIntegrationTest {
         var archive = mirror.resolve("v4.36.0").resolve(distribution.fileName("4.36.0"));
         Files.createDirectories(archive.getParent());
         try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
-            entry(zip, "lean/bin/lean", """
+            entry(zip, "lean/bin/lean", /* language="Shell Script" */ """
                     #!/bin/sh
                     source=""
                     output=""
@@ -76,7 +76,9 @@ class LeanIntegrationTest {
             entry(zip, "lean/bin/lake", "#!/bin/sh\nexit 0\n");
             entry(zip, "lean/lib/lean/Init.olean", "standard library");
         }
-        write("settings.gradle.kts", "rootProject.name = \"lean-fixture\"\n");
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "lean-fixture"
+            """);
         try (var build = getClass().getResourceAsStream("/examples/tutorial-lean.gradle.kts")) {
             write(
                     "build.gradle.kts",
@@ -143,7 +145,9 @@ class LeanIntegrationTest {
 
     @Test
     void checksTheDiscountProofAndReplaysLeanGeneratedCasesInJUnit() throws IOException {
-        write("settings.gradle.kts", "rootProject.name = \"lean-discount-tutorial\"\n");
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "lean-discount-tutorial"
+            """);
         var build = resource("/examples/tutorial-lean.gradle.kts")
                 .replace(" version \"VERSION\"", "")
                 .replace("plugins {", "plugins {\n    java");
@@ -213,8 +217,10 @@ class LeanIntegrationTest {
 
     @Test
     void discoversSiblingLeanBindingsAndRemovesStaleSources() throws IOException {
-        write("settings.gradle.kts", "rootProject.name = \"lean-bindings\"\n");
-        write("build.gradle.kts", """
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "lean-bindings"
+            """);
+        write("build.gradle.kts", /* language=kotlin */ """
                 plugins {
                     id("io.github.rahulsom.formal.lean")
                     java
@@ -267,7 +273,7 @@ class LeanIntegrationTest {
         var distribution = LeanDistribution.forHost();
         var archive = project.resolve("lean.zip");
         try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
-            entry(zip, "lean/bin/lean", """
+            entry(zip, "lean/bin/lean", /* language="Shell Script" */ """
                     #!/bin/sh
                     output=""
                     expect_output=false
@@ -282,8 +288,10 @@ class LeanIntegrationTest {
                     """);
             entry(zip, "lean/lib/lean/Init.olean", "stdlib");
         }
-        write("settings.gradle.kts", "rootProject.name = \"lean-file-dependency\"\n");
-        write("build.gradle.kts", """
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "lean-file-dependency"
+            """);
+        write("build.gradle.kts", /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.lean") }
                 lean { version.set("4.36.0") }
                 dependencies { add("leanTool", files("%s")) }
@@ -306,8 +314,10 @@ class LeanIntegrationTest {
         try (var zip = new ZipOutputStream(Files.newOutputStream(archive))) {
             entry(zip, "lean/bin/lean", "#!/bin/sh\nexit 0\n");
         }
-        write("settings.gradle.kts", "rootProject.name = \"lean-fixture\"\n");
-        write("build.gradle.kts", """
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "lean-fixture"
+            """);
+        write("build.gradle.kts", /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.lean") }
                 lean {
                     repository("%s")
@@ -341,7 +351,7 @@ class LeanIntegrationTest {
 
     private static String checkoutSupportLibrary() {
         var support = StateTable.class.getProtectionDomain().getCodeSource().getLocation();
-        return """
+        return /* language=kotlin */ """
 
                 configurations.named("formalVerificationSupport") { dependencies.clear() }
                 dependencies { testImplementation(files(uri("%s"))) }
