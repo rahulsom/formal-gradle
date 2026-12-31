@@ -25,30 +25,30 @@ The verifier plugin supplies the support library to Java test dependencies at it
 Maven Central supplies that library, JUnit, and AssertJ.
 The generated bindings use the project group, `sample`, as their Java package.
 A valid Java package in `group` supplies this default; an unset or invalid group falls back to `formal.generated.allium`.
-The binding schema added below also enables exports automatically for this Java project.
+The binding directives added below also enables exports automatically for this Java project.
 
 ==== Add a finite export plan
 
 Keep `src/main/allium/Decision.allium` from the preceding steps.
-Create `src/main/allium/Decision.export`:
+Add these comments to `src/main/allium/Decision.allium`:
 
-[source,formalexport]
+[source,allium]
 ----
-include::{verifiers-dir}/TutorialAlliumDecision.export[]
+include::{verifiers-dir}/TutorialAlliumExports.allium[tag=tutorial-exports]
 ----
 
 The plan enumerates both Boolean values for `x` and `y` and all three `mode` variants: 12 combinations in total.
 It supplies an initial value for `result`, then exports the result after the `Decide` rule runs as the `allowed` column.
-The sibling plan enables finite evaluation and invariant checking in addition to the CLI diagnostics from the preceding steps.
+The inline plan enables finite evaluation and invariant checking in addition to the CLI diagnostics from the preceding steps.
 
-Create `src/main/allium/Decision.bindings`:
+Add these binding comments to the same model:
 
-[source,formalbindings]
+[source,allium]
 ----
-include::{verifiers-dir}/TutorialDecision.bindings[]
+include::{verifiers-dir}/TutorialAlliumBindings.allium[tag=tutorial-bindings]
 ----
 
-The schema selects four exported columns and their Java types.
+The binding directives select four exported columns and their Java types.
 The generated `DecisionState` record exposes `x()`, `y()`, `mode()`, and `allowed()`.
 
 ==== Add the Java implementation and test

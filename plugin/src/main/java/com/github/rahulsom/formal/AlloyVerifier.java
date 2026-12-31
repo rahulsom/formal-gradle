@@ -9,6 +9,8 @@ import edu.mit.csail.sdg.translator.A4Options;
 import edu.mit.csail.sdg.translator.A4Solution;
 import edu.mit.csail.sdg.translator.A4TupleSet;
 import edu.mit.csail.sdg.translator.TranslateAlloyToKodkod;
+import io.github.rahulsom.formal.support.ModelDirectives;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -21,13 +23,19 @@ import java.util.stream.Stream;
 import kodkod.engine.satlab.SATFactory;
 
 final class AlloyVerifier {
+    static final String MIGRATION_WARNING = "Alloy migration: ";
+
     public static void main(String[] args) throws Exception {
         var count = verify(
                 Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Path.of(args[3]), Boolean.parseBoolean(args[4]));
-        System.out.println("Alloy formal verification: " + count + " command expectations passed");
+        message("Alloy formal verification: " + count + " command expectations passed");
     }
 
     private AlloyVerifier() {}
+
+    private static void message(String text) {
+        System.out.writeBytes((text + "\n").getBytes(StandardCharsets.UTF_8));
+    }
 
     static int verify(Path models, Path reports, Path cases) throws Exception {
         return verify(models, reports, cases, null, true);
@@ -44,19 +52,28 @@ final class AlloyVerifier {
                     .filter(file -> selected == null || file.equals(selected))
                     .sorted()
                     .toList()) {
+                var relative = selected == null ? models.relativize(model) : model.getFileName();
+                var destination = cases.resolve(relative.resolveSibling(
+                        relative.getFileName().toString().replaceFirst("\\.als$", ".states.tsv")));
+                if (exportStates) Files.deleteIfExists(destination);
+                var declarations = exportStates ? ModelDirectives.read(model, "export") : null;
+                if (declarations != null) declarations.warnIfLegacy(warning -> message(MIGRATION_WARNING + warning));
                 var world = CompUtil.parseEverything_fromFile(A4Reporter.NOP, null, model.toString());
                 var commands = world.getAllCommands();
                 if (commands.isEmpty()) {
                     throw new IllegalStateException("No Alloy commands in " + model);
                 }
-                var export = model.resolveSibling(model.getFileName().toString().replace(".als", ".export"));
-                var exporting = exportStates && Files.exists(export);
-                if (exporting
-                        && commands.stream()
-                                        .filter(command -> command.label.equals("Export"))
-                                        .count()
-                                > 1) {
+                var exporting = declarations != null && declarations.present();
+                var exportCommands = commands.stream()
+                        .filter(command -> command.label.equals("Export"))
+                        .toList();
+                if (exporting && exportCommands.size() > 1)
                     throw new IllegalStateException("Multiple Alloy commands are labeled Export in " + model);
+                if (exporting
+                        && declarations.source().equals(model)
+                        && (exportCommands.size() != 1 || exportCommands.get(0).expects != 1)) {
+                    throw new IllegalStateException(
+                            "An export plan requires exactly one Export command with expect 1 in " + model);
                 }
                 var ordinal = 0;
                 for (var command : commands) {
@@ -82,11 +99,7 @@ final class AlloyVerifier {
                     }
                     total++;
                     if (exporting && command.label.equals("Export") && result == 1) {
-                        export(
-                                world,
-                                solution,
-                                export,
-                                cases.resolve(model.getFileName().toString().replace(".als", ".states.tsv")));
+                        export(world, solution, declarations, destination);
                     }
                 }
             }
@@ -97,54 +110,64 @@ final class AlloyVerifier {
         return total;
     }
 
-    private static void export(CompModule world, A4Solution solution, Path plan, Path destination) throws Exception {
+    private static void export(CompModule world, A4Solution solution, ModelDirectives declarations, Path destination)
+            throws Exception {
+        Files.createDirectories(destination.toAbsolutePath().getParent());
         Files.deleteIfExists(destination);
         var staged = Files.createTempFile(destination.toAbsolutePath().getParent(), "cases-", ".tmp");
         try {
-            writeExport(world, solution, plan, staged);
+            writeExport(world, solution, declarations, staged);
             Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             Files.deleteIfExists(staged);
         }
     }
 
-    private static void writeExport(CompModule world, A4Solution solution, Path plan, Path destination)
-            throws Exception {
+    private static void writeExport(
+            CompModule world, A4Solution solution, ModelDirectives declarations, Path destination) throws Exception {
         var sigs = new LinkedHashMap<String, Sig>();
         for (var sig : world.getAllReachableSigs()) {
             sigs.put(sig.label.replace("this/", ""), sig);
         }
-        var exportPlan = AlloyExportPlan.read(plan);
+        var exportPlan = AlloyExportPlan.read(declarations);
         var instructions = exportPlan.instructions();
         var columns = exportPlan.columns();
-        var inputs =
-                columns.stream().filter(column -> column[0].equals("input")).toList();
+        var inputs = columns.stream()
+                .filter(column -> column.operation().equals("input"))
+                .toList();
         var domains = new ArrayList<List<Sig>>();
         for (var input : inputs) {
-            var parent = sigs.get(input[2]);
-            if (parent == null) {
-                throw new IllegalStateException("Unknown export domain: " + input[2]);
-            }
-            var domain = new ArrayList<Sig>();
-            for (var candidate : sigs.values()) {
-                if (candidate instanceof Sig.PrimSig primitive && primitive.parent == parent) {
-                    domain.add(candidate);
+            try {
+                var parent = sigs.get(input.expression());
+                if (parent == null) {
+                    throw new IllegalStateException("Unknown export domain: " + input.expression());
                 }
-            }
-            if (domain.isEmpty()) {
-                throw new IllegalStateException("Export domains must contain singleton child signatures: " + parent);
-            }
-            for (var child : domain) {
-                var atoms = solution.eval(child);
-                if (atoms.size() != 1) {
-                    throw new IllegalStateException("Export domains must contain singleton child signatures: " + child);
+                var domain = new ArrayList<Sig>();
+                for (var candidate : sigs.values()) {
+                    if (candidate instanceof Sig.PrimSig primitive && primitive.parent == parent) {
+                        domain.add(candidate);
+                    }
                 }
+                if (domain.isEmpty()) {
+                    throw new IllegalStateException(
+                            "Export domains must contain singleton child signatures: " + parent);
+                }
+                for (var child : domain) {
+                    var atoms = solution.eval(child);
+                    if (atoms.size() != 1) {
+                        throw new IllegalStateException(
+                                "Export domains must contain singleton child signatures: " + child);
+                    }
+                }
+                domains.add(domain);
+            } catch (Exception failure) {
+                throw input.failure(failure);
             }
-            domains.add(domain);
         }
         try (var out = Files.newBufferedWriter(destination)) {
-            out.write(
-                    String.join("\t", columns.stream().map(column -> column[1]).toList()) + "\n");
+            out.write(String.join(
+                            "\t",
+                            columns.stream().map(column -> column.column()).toList()) + "\n");
             var indices = new int[domains.size()];
             var more = true;
             while (more) {
@@ -153,39 +176,44 @@ final class AlloyVerifier {
                 for (var i = 0; i < domains.size(); i++) {
                     var sig = domains.get(i).get(indices[i]);
                     args[i] = sig;
-                    values.put(inputs.get(i)[1], sig.label.replace("this/", ""));
+                    values.put(inputs.get(i).column(), sig.label.replace("this/", ""));
                 }
                 var row = new ArrayList<String>();
                 for (var column : columns) {
-                    var value = switch (column[0]) {
-                        case "input" -> values.get(column[1]);
-                        case "constant" -> column[2];
-                        case "fixture", "strings" -> fixture(world, solution, sigs, values, column);
-                        case "output" -> scalar(solution.eval(call(world, column[2], args)));
-                        default -> throw new IllegalStateException("Unknown export instruction: " + column[0]);
-                    };
-                    for (var instruction : instructions) {
-                        if (!instruction[1].equals(column[1])) continue;
-                        if (instruction[0].equals("map")) {
-                            for (var entry : instruction[2].split(" ")) {
-                                var pair = entry.split("=", 2);
-                                if (pair.length != 2)
-                                    throw new IllegalArgumentException("Invalid export mapping: " + entry);
-                                if (value.equals(pair[0])) {
-                                    value = pair[1];
-                                    break;
+                    try {
+                        var value = switch (column.operation()) {
+                            case "input" -> values.get(column.column());
+                            case "constant" -> column.expression();
+                            case "fixture", "strings" -> fixture(world, solution, sigs, values, column);
+                            case "output" -> scalar(solution.eval(call(world, column.expression(), args)));
+                            default ->
+                                throw new IllegalStateException("Unknown export instruction: " + column.operation());
+                        };
+                        for (var instruction : instructions) {
+                            if (!instruction.column().equals(column.column())) continue;
+                            if (instruction.operation().equals("map")) {
+                                for (var entry : instruction.expression().split(" ")) {
+                                    var pair = entry.split("=", 2);
+                                    if (pair.length != 2)
+                                        throw new IllegalArgumentException("Invalid export mapping: " + entry);
+                                    if (value.equals(pair[0])) {
+                                        value = pair[1];
+                                        break;
+                                    }
                                 }
+                            } else if (instruction.operation().equals("replace")) {
+                                var pair = instruction.expression().split(" ", 2);
+                                value = value.replace(pair[0], pair[1]);
                             }
-                        } else if (instruction[0].equals("replace")) {
-                            var pair = instruction[2].split(" ", 2);
-                            value = value.replace(pair[0], pair[1]);
                         }
+                        if (value.indexOf('\t') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
+                            throw new IllegalArgumentException(
+                                    "Export cells cannot contain tabs or line breaks: " + column.column());
+                        }
+                        row.add(value);
+                    } catch (Exception failure) {
+                        throw column.failure(failure);
                     }
-                    if (value.indexOf('\t') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0) {
-                        throw new IllegalArgumentException(
-                                "Export cells cannot contain tabs or line breaks: " + column[1]);
-                    }
-                    row.add(value);
                 }
                 out.write(String.join("\t", row) + "\n");
                 if (indices.length == 0) more = false;
@@ -204,9 +232,13 @@ final class AlloyVerifier {
     }
 
     private static String fixture(
-            CompModule world, A4Solution solution, Map<String, Sig> sigs, Map<String, String> values, String[] column)
+            CompModule world,
+            A4Solution solution,
+            Map<String, Sig> sigs,
+            Map<String, String> values,
+            AlloyExportPlan.Instruction column)
             throws Exception {
-        var expression = column[2].split(" ");
+        var expression = column.expression().split(" ");
         var arguments = new Expr[expression.length - 1];
         for (var i = 1; i < expression.length; i++) {
             var signature = sigs.get(values.get(expression[i]));
@@ -231,7 +263,7 @@ final class AlloyVerifier {
             strings.add(atom.substring(1, atom.length() - 1));
         }
         strings.sort(String::compareTo);
-        if (column[0].equals("strings")) {
+        if (column.operation().equals("strings")) {
             return "["
                     + String.join(
                             ",", strings.stream().map(AlloyVerifier::jsonString).toList()) + "]";

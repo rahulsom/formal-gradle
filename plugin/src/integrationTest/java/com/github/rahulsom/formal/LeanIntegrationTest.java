@@ -167,7 +167,8 @@ class LeanIntegrationTest {
         Files.writeString(proof, completeProof);
 
         var cases = writeTutorialModule("DiscountCases.lean");
-        writeTutorialModule("DiscountCases.bindings");
+        var bindings = resource("/verifiers/lean/DiscountCaseBindings.lean");
+        Files.writeString(cases, bindings + "\n" + Files.readString(cases));
         var implementation =
                 write("src/main/java/sample/DiscountPolicy.java", resource("/verifiers/lean/DiscountPolicy.java"));
         write(

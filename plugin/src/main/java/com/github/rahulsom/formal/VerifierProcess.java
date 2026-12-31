@@ -4,6 +4,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -145,8 +148,15 @@ final class VerifierProcess {
 
         private void observe(int value) {
             if (value == '\n') {
-                if (!truncated)
-                    onLine.accept(line.toString(StandardCharsets.UTF_8).stripTrailing());
+                if (truncated) {
+                    var characters = CharBuffer.allocate(MAX_LINE_BYTES);
+                    StandardCharsets.UTF_8
+                            .newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPLACE)
+                            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+                            .decode(ByteBuffer.wrap(line.toByteArray()), characters, false);
+                    onLine.accept(characters.flip().toString().stripTrailing() + " [truncated; see verification log]");
+                } else onLine.accept(line.toString(StandardCharsets.UTF_8).stripTrailing());
                 line.reset();
                 truncated = false;
             } else if (line.size() < MAX_LINE_BYTES) {

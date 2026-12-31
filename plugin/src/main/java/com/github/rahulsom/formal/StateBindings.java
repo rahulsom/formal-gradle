@@ -8,12 +8,15 @@ import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
 import io.github.rahulsom.formal.support.AlliumTable;
+import io.github.rahulsom.formal.support.ModelDirectives;
 import io.github.rahulsom.formal.support.StateTable;
 import io.github.rahulsom.formal.support.TlcState;
 import io.github.rahulsom.formal.support.TlcStates;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -22,7 +25,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Modifier;
@@ -82,36 +87,108 @@ final class StateBindings {
 
     static void generate(Format format, Path source, Path output, List<Path> schemas, String packageName, Path reports)
             throws IOException {
-        var bindingPaths = new java.util.TreeSet<>(schemas);
-        var sources = new LinkedHashMap<Path, String>();
+        generate(
+                format,
+                source,
+                output,
+                schemas,
+                packageName,
+                reports,
+                message -> System.getLogger(StateBindings.class.getName()).log(System.Logger.Level.WARNING, message));
+    }
+
+    static void generate(
+            Format format,
+            Path source,
+            Path output,
+            List<Path> schemas,
+            String packageName,
+            Path reports,
+            Consumer<String> warning)
+            throws IOException {
+        generate(format, source, output, schemas, packageName, reports, warning, schemas);
+    }
+
+    static void generate(
+            Format format,
+            Path source,
+            Path output,
+            List<Path> schemas,
+            String packageName,
+            Path reports,
+            Consumer<String> warning,
+            List<Path> primarySchemas)
+            throws IOException {
+        var bindingPaths = schemas.stream()
+                .map(Path::toString)
+                .distinct()
+                .sorted()
+                .map(Path::of)
+                .toList();
+        var primaryPaths = primarySchemas.stream().map(Path::toString).collect(Collectors.toSet());
+        var sources = new LinkedHashMap<String, String>();
+        var paths = new SourcePaths();
         for (var schema : bindingPaths) {
             var relative = source.relativize(schema);
-            var module = schema.getFileName().toString().replaceFirst("\\.bindings$", "");
-            if (format != Format.LEAN) requireIdentifier(module, schema);
             Path model = sibling(schema, format.extension);
-            Path plan = sibling(schema, ".export");
-            var lines = Files.isRegularFile(schema) ? schemaLines(schema) : List.<String>of();
-            var binding = read(format, schema, module + "State", packageName, lines, () -> {
-                if (format == Format.LEAN) throw invalid(schema, "Declare the type of each Lean case column");
-                return BindingInference.infer(format, model, plan);
+            var metadata = ModelDirectives.readAll(
+                    model,
+                    format == Format.ALLIUM || format == Format.ALLOY
+                            ? Set.of("binding", "export")
+                            : Set.of("binding"));
+            var declarations = metadata.get("binding");
+            var namingSource = format == Format.LEAN ? model : declarations.source();
+            var declarationName = (declarations.legacy() && (format == Format.ALLOY || format == Format.ALLIUM)
+                            ? namingSource
+                            : paths.canonical(namingSource))
+                    .getFileName()
+                    .toString();
+            var extension = namingSource.toString().endsWith(".bindings") ? ".bindings" : format.extension;
+            var module = declarationName.substring(0, declarationName.length() - extension.length());
+            if (format == Format.TLC
+                    && !declarations.source().equals(model)
+                    && !primaryPaths.contains(schema.toString())
+                    && !relative.startsWith("..")) {
+                warning.accept(declarations.source() + ": This model has no selected primary configuration. "
+                        + "Migrating to inline bindings removes stream() and " + module
+                        + "Cases; switch callers to stream(Path) for supplied dumps before migrating, "
+                        + "or select a same-named primary configuration to retain the convenience readers.");
+            }
+            declarations.warnIfLegacy(warning);
+            var exports = format == Format.ALLIUM || format == Format.ALLOY
+                    ? exportPlan(model, metadata.get("export"), warning)
+                    : null;
+            var binding = read(format, declarations, module + "State", packageName, declarations.lines(), () -> {
+                if (format == Format.LEAN)
+                    throw invalid(declarations.source(), "Declare the type of each Lean case column");
+                return BindingInference.infer(format, model, exports);
             });
             var modulePath = sibling(relative, format.extension).toString().replace(java.io.File.separatorChar, '/');
+            var defaultReader = !relative.startsWith("..")
+                    && (primaryPaths.contains(schema.toString())
+                            || !declarations.source().equals(model));
             if (format == Format.LEAN) {
                 validateLeanReport(reports, modulePath, binding);
             } else if (format != Format.TLC) {
-                validateColumns(format, schema, binding, plan);
+                validateColumns(format, declarations.source(), binding, exports);
             }
             addSource(
                     sources,
                     output,
-                    schema,
+                    declarations.source(),
                     binding.packageName(),
                     binding.className(),
-                    binding.javaSource(format, modulePath));
-            if (format == Format.TLC) {
+                    binding.javaSource(format, modulePath, defaultReader));
+            if (format == Format.TLC && defaultReader) {
                 var cases = module + "Cases";
+                requireIdentifier(cases, declarations.source());
                 addSource(
-                        sources, output, schema, binding.packageName(), cases, binding.casesSource(cases, modulePath));
+                        sources,
+                        output,
+                        declarations.source(),
+                        binding.packageName(),
+                        cases,
+                        binding.casesSource(cases, modulePath));
             }
         }
         writeSources(output, sources);
@@ -131,30 +208,59 @@ final class StateBindings {
         }
     }
 
-    private static void writeSources(Path output, Map<Path, String> sources) throws IOException {
-        if (Files.exists(output)) {
-            try (var paths = Files.walk(output)) {
-                for (var path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                    Files.delete(path);
-                }
+    private static void writeSources(Path output, Map<String, String> sources) throws IOException {
+        var destination = output.toAbsolutePath().normalize();
+        var parent = destination.getParent();
+        Files.createDirectories(parent);
+        var staged = Files.createTempDirectory(parent, ".formal-bindings-");
+        Path backup = null;
+        try {
+            for (var entry : sources.entrySet()) {
+                var relative = destination.relativize(
+                        Path.of(entry.getKey()).toAbsolutePath().normalize());
+                var path = staged.resolve(relative);
+                Files.createDirectories(path.getParent());
+                Files.writeString(path, entry.getValue(), StandardOpenOption.CREATE_NEW);
             }
+            if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
+                backup = Files.createTempDirectory(parent, ".formal-bindings-backup-");
+                Files.delete(backup);
+                Files.move(destination, backup);
+            }
+            try {
+                Files.move(staged, destination);
+            } catch (IOException failure) {
+                if (backup != null) {
+                    try {
+                        Files.move(backup, destination);
+                    } catch (IOException restoreFailure) {
+                        failure.addSuppressed(restoreFailure);
+                    }
+                }
+                throw failure;
+            }
+            if (backup != null) deleteTree(backup);
+        } finally {
+            deleteTree(staged);
         }
-        Files.createDirectories(output);
-        for (var entry : sources.entrySet()) {
-            Files.createDirectories(entry.getKey().getParent());
-            Files.writeString(entry.getKey(), entry.getValue());
+    }
+
+    private static void deleteTree(Path root) throws IOException {
+        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return;
+        try (var paths = Files.walk(root)) {
+            for (var path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
         }
     }
 
     private static void addSource(
-            Map<Path, String> sources, Path output, Path schema, String packageName, String name, String contents) {
+            Map<String, String> sources, Path output, Path schema, String packageName, String name, String contents) {
         if (packageName.equals(TlcStates.class.getPackageName())
                 && TlcStates.class.getResource(name + ".class") != null) {
             throw invalid(
                     schema, "Generated type " + packageName + "." + name + " conflicts with a verifier support class");
         }
         var directory = output.resolve(packageName.replace('.', '/'));
-        if (sources.putIfAbsent(directory.resolve(name + ".java"), contents) != null) {
+        if (sources.putIfAbsent(directory.resolve(name + ".java").toString(), contents) != null) {
             throw invalid(schema, "Duplicate generated type " + directory.resolve(name));
         }
     }
@@ -164,16 +270,20 @@ final class StateBindings {
         return path.resolveSibling(name.substring(0, name.lastIndexOf('.')) + extension);
     }
 
-    private static void validateColumns(Format format, Path schema, Binding binding, Path plan) throws IOException {
-        if (!Files.isRegularFile(plan)) {
-            throw invalid(schema, "Missing sibling export plan " + plan.getFileName());
-        }
+    private static ModelDirectives exportPlan(Path model, ModelDirectives declarations, Consumer<String> warning) {
+        if (!declarations.present()) throw invalid(model, "Missing @formal.export directives");
+        declarations.warnIfLegacy(warning);
+        return declarations;
+    }
+
+    private static void validateColumns(Format format, Path schema, Binding binding, ModelDirectives declarations) {
+        var plan = declarations.source();
         List<String> columns;
         try {
             columns = format == Format.ALLIUM
-                    ? AlliumTable.exportColumns(Files.readAllLines(plan))
-                    : AlloyExportPlan.read(plan).columns().stream()
-                            .map(column -> column[1])
+                    ? AlliumTable.exportColumns(AlliumTable.readPlan(declarations))
+                    : AlloyExportPlan.read(declarations).columns().stream()
+                            .map(AlloyExportPlan.Instruction::column)
                             .toList();
         } catch (IllegalArgumentException e) {
             throw invalid(schema, "Invalid export plan " + plan.getFileName() + ": " + e.getMessage());
@@ -196,73 +306,79 @@ final class StateBindings {
         Map<String, String> read() throws IOException;
     }
 
-    private static List<String> schemaLines(Path schema) throws IOException {
-        return Files.readAllLines(schema).stream()
-                .map(String::strip)
-                .filter(line -> !line.isEmpty() && !line.startsWith("#"))
-                .toList();
-    }
-
     private static Binding read(
             Format format,
-            Path schema,
+            ModelDirectives declarations,
             String defaultName,
             String defaultPackage,
             List<String> lines,
             InferredFields inference)
             throws IOException {
+        var location = declarations.location(0);
+        var offset = 0;
         String packageName = defaultPackage;
         if (!lines.isEmpty() && lines.get(0).startsWith("package ")) {
             packageName = lines.get(0).substring("package ".length()).strip();
             lines = lines.subList(1, lines.size());
+            offset++;
         }
         if (packageName == null) {
-            throw invalid(schema, "Declare a package in the schema or configure bindingPackage");
+            throw invalid(location, "Declare a package with @formal.binding or configure bindingPackage");
         }
         for (var part : packageName.split("\\.", -1)) {
-            requireIdentifier(part, schema);
+            requireIdentifier(part, location);
         }
+        if (!lines.isEmpty()) location = declarations.location(offset);
         String className = defaultName;
         if (!lines.isEmpty() && lines.get(0).startsWith("record ")) {
             className = lines.get(0).substring("record ".length()).strip();
             lines = lines.subList(1, lines.size());
+            offset++;
         }
-        requireIdentifier(className, schema);
+        requireIdentifier(className, location);
         if (RESERVED_TYPE_NAMES.contains(className)) {
-            throw invalid(schema, "Reserved record name " + className);
+            throw invalid(location, "Reserved record name " + className);
         }
+        var explicitFields = !lines.isEmpty();
         Map<String, String> inferred = null;
         if (lines.isEmpty()) {
             inferred = inference.read();
             lines = inferred.keySet().stream().toList();
         }
         var fields = new ArrayList<Field>();
+        var fieldLocations = new LinkedHashMap<String, String>();
         var names = new HashSet<String>();
         var enumNames = new HashSet<>(Set.of("List", "String", "Integer", "Stream", "TlcStates", "StateTable"));
         enumNames.addAll(RESERVED_TYPE_NAMES);
         enumNames.add(className);
-        for (var line : lines) {
+        for (var i = 0; i < lines.size(); i++) {
+            var line = lines.get(i);
+            if (explicitFields) location = declarations.location(offset + i);
             var tokens = line.split("\\s+");
             var field = tokens[0];
-            requireIdentifier(field, schema);
+            requireIdentifier(field, location);
             if (RESERVED_FIELDS.contains(field) || !names.add(field)) {
-                throw invalid(schema, "Duplicate or reserved field " + field);
+                throw invalid(location, "Duplicate or reserved field " + field);
             }
+            fieldLocations.put(field, location);
             if (className.equals("List") && field.equals("java")) {
-                throw invalid(schema, "Field java is reserved in record List");
+                throw invalid(location, "Field java is reserved in record List");
             }
             if (className.equals(format.reader.getSimpleName()) && field.equals("io")) {
-                throw invalid(schema, "Field io is reserved in record " + className);
+                throw invalid(location, "Field io is reserved in record " + className);
             }
             if (tokens.length == 1) {
                 if (inferred == null) inferred = inference.read();
                 if (!inferred.containsKey(field)) {
-                    throw invalid(schema, "Unknown exported field '" + field + "'");
+                    throw invalid(location, "Unknown exported field '" + field + "'");
                 }
                 String type = inferred.get(field);
                 if (type == null) {
-                    throw invalid(
-                            schema, "Cannot infer type for '" + field + "'. Declare it in " + schema.getFileName());
+                    var hint = declarations.source().toString().endsWith(".bindings")
+                            ? "Specify its Java type as '" + field + " <type>' in "
+                                    + declarations.source().getFileName() + "."
+                            : "Specify its Java type with '@formal.binding " + field + " <type>' in the model source.";
+                    throw invalid(location, "Cannot infer type for '" + field + "'. " + hint);
                 }
                 tokens = new String[] {field, type};
             }
@@ -274,23 +390,23 @@ final class StateBindings {
                             case "string" -> new Field(field, ClassName.get(String.class), "text", null);
                             case "int[]" -> new Field(field, listOf(ClassName.get(Integer.class)), "integers", null);
                             case "string[]" -> new Field(field, listOf(ClassName.get(String.class)), "strings", null);
-                            default -> throw invalid(schema, "Unknown field type " + tokens[1]);
+                            default -> throw invalid(location, "Unknown field type " + tokens[1]);
                         });
             } else if (tokens.length >= 4 && Set.of("enum", "enum[]").contains(tokens[1])) {
                 String enumName = tokens[2];
-                requireIdentifier(enumName, schema);
+                requireIdentifier(enumName, location);
                 if (!enumNames.add(enumName)) {
-                    throw invalid(schema, "Duplicate or reserved enum " + enumName);
+                    throw invalid(location, "Duplicate or reserved enum " + enumName);
                 }
                 var values = new LinkedHashMap<String, String>();
-                for (int i = 3; i < tokens.length; i++) {
-                    var pair = tokens[i].split("=", 2);
+                for (var j = 3; j < tokens.length; j++) {
+                    var pair = tokens[j].split("=", 2);
                     if (pair.length != 2 || pair[1].isEmpty()) {
-                        throw invalid(schema, "Expected enum mapping CONSTANT=exportedValue");
+                        throw invalid(location, "Expected enum mapping CONSTANT=exportedValue");
                     }
-                    requireIdentifier(pair[0], schema);
+                    requireIdentifier(pair[0], location);
                     if (values.containsValue(pair[1]) || values.putIfAbsent(pair[0], pair[1]) != null) {
-                        throw invalid(schema, "Duplicate enum mapping " + tokens[i]);
+                        throw invalid(location, "Duplicate enum mapping " + tokens[j]);
                     }
                 }
                 var enumClass = ClassName.get(packageName, className, enumName);
@@ -299,23 +415,30 @@ final class StateBindings {
                 fields.add(new Field(
                         field, tuple ? listOf(enumClass) : enumClass, tuple ? "mappedStrings" : "mappedText", type));
             } else {
-                throw invalid(schema, "Expected '<variable> <type>' or an enum mapping");
+                throw invalid(location, "Expected '<variable> <type>' or an enum mapping");
             }
         }
         if (fields.isEmpty()) {
-            throw invalid(schema, "Expected at least one field");
+            throw invalid(location, "Expected at least one field");
         }
-        for (var field : fields) {
+        for (var i = 0; i < fields.size(); i++) {
+            var field = fields.get(i);
             if (field.enumType() != null
                     && names.contains(field.enumType().type().simpleName())) {
                 throw invalid(
-                        schema, "Field " + field.enumType().type().simpleName() + " conflicts with a binding enum");
+                        fieldLocations.get(field.enumType().type().simpleName()),
+                        "Field " + field.enumType().type().simpleName() + " conflicts with a binding enum declared at "
+                                + fieldLocations.get(field.name()));
             }
         }
         return new Binding(packageName, className, fields);
     }
 
     private static void requireIdentifier(String value, Path schema) {
+        requireIdentifier(value, schema.toString());
+    }
+
+    private static void requireIdentifier(String value, String schema) {
         if (!isIdentifier(value)) {
             throw invalid(schema, "Invalid Java identifier " + value);
         }
@@ -328,6 +451,10 @@ final class StateBindings {
     }
 
     private static IllegalArgumentException invalid(Path schema, String message) {
+        return invalid(schema.toString(), message);
+    }
+
+    private static IllegalArgumentException invalid(String schema, String message) {
         return new IllegalArgumentException(schema + ": " + message);
     }
 
@@ -374,7 +501,7 @@ final class StateBindings {
     }
 
     private record Binding(String packageName, String className, List<Field> fields) {
-        String javaSource(Format format, String modulePath) {
+        String javaSource(Format format, String modulePath, boolean defaultReader) {
             var record = ClassName.get(packageName, className);
             var constructor = MethodSpec.constructorBuilder();
             var spec = TypeSpec.recordBuilder(record)
@@ -393,8 +520,20 @@ final class StateBindings {
             while (enumNames.contains(stateParameter)) {
                 stateParameter = "_" + stateParameter;
             }
-            spec.recordConstructor(constructor.build()).addMethod(stream(format, modulePath, record, stateParameter));
+            spec.recordConstructor(constructor.build());
+            if (format != Format.TLC || defaultReader)
+                spec.addMethod(stream(format, modulePath, record, stateParameter));
             if (format == Format.TLC) {
+                spec.addMethod(MethodSpec.methodBuilder("stream")
+                        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                        .returns(streamType(record))
+                        .addParameter(Path.class, "dump")
+                        .addStatement(
+                                "return $T.stream(dump, $T.of($L), state -> bindState(state))",
+                                TlcStates.class,
+                                List.class,
+                                requiredVariables())
+                        .build());
                 spec.addMethod(MethodSpec.methodBuilder("bindState")
                                 .addModifiers(Modifier.STATIC)
                                 .returns(record)

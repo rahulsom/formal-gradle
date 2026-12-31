@@ -25,7 +25,7 @@ The verifier plugin supplies the support library to Java test dependencies at it
 Maven Central supplies that library, JUnit, and AssertJ.
 The generated bindings use the project group, `sample`, as their Java package.
 A valid Java package in `group` supplies this default; an unset or invalid group falls back to `formal.generated.alloy`.
-The binding schema added below also enables exports automatically for this Java project.
+The binding directives added below also enables exports automatically for this Java project.
 
 ==== Add a decision model and export plan
 
@@ -39,27 +39,27 @@ include::{verifiers-dir}/Semantics.als[]
 
 The `Flag` atoms represent Boolean inputs and `Mode` supplies three ways to combine them.
 The predicate `allowed` defines the decision for each mode.
-The satisfiable command must be named `Export` so the runner can use a sibling export plan.
+The satisfiable command must be named `Export` so the runner can use the inline export plan.
 
-Create `src/main/alloy/Decision.export`:
+Add these comments to `src/main/alloy/Decision.als`:
 
-[source,formalexport]
+[source,alloy]
 ----
-include::{verifiers-dir}/TutorialAlloyDecision.export[]
+include::{verifiers-dir}/TutorialAlloyExports.als[tag=tutorial-exports]
 ----
 
 The runner enumerates the two singleton `Flag` atoms for each Boolean input and the three `Mode` atoms: 12 combinations within the solved instance.
 It calls `allowed` for each combination.
 The mappings turn atom names into Boolean text and lowercase mode names for the Java adapter.
 
-Create `src/main/alloy/Decision.bindings`:
+Add these binding comments to the same model:
 
-[source,formalbindings]
+[source,alloy]
 ----
-include::{verifiers-dir}/TutorialDecision.bindings[]
+include::{verifiers-dir}/TutorialAlloyBindings.als[tag=tutorial-bindings]
 ----
 
-The schema selects four exported columns and their Java types.
+The binding directives select four exported columns and their Java types.
 The generated `DecisionState` record exposes `x()`, `y()`, `mode()`, and `allowed()`.
 
 ==== Add the Java implementation and test

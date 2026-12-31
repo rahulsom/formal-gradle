@@ -2,11 +2,17 @@ package com.github.rahulsom.formal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.fasterxml.jackson.core.JsonFactory;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import org.gradle.api.GradleException;
@@ -20,9 +26,12 @@ import org.gradle.api.attributes.Usage;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class VerificationPluginDefaultsTest {
     @TempDir
@@ -36,6 +45,465 @@ class VerificationPluginDefaultsTest {
         project = ProjectBuilder.builder()
                 .withProjectDir(projectDirectory.toFile())
                 .build();
+    }
+
+    @Test
+    void tracksTheJsonParserInTheForkedRunnerClasspath() throws Exception {
+        project.getPluginManager().apply("io.github.rahulsom.formal.alloy");
+        var task = (VerificationTask) project.getTasks().getByName("alloyCheck");
+        var parser = new File(JsonFactory.class
+                .getProtectionDomain()
+                .getCodeSource()
+                .getLocation()
+                .toURI());
+        assertThat(task.getRunnerClasspath().getFiles()).contains(parser);
+    }
+
+    @Test
+    void deduplicatesLegacyTlcSchemaAliasesWhenTheModelIsMissing() throws Exception {
+        var schema = write("src/main/tlaplus/Stock.bindings");
+        assumeTrue(Files.exists(schema.resolveSibling("stock.bindings")));
+        Files.writeString(schema, "package sample\nrecord Snapshot\ncount int\n");
+        write("src/main/tlaplus/stock.cfg");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var task = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(task.getSchemaPaths().get()).containsExactly("Stock.bindings");
+        task.generate();
+        assertThat(task.getOutputDirectory().get().file("sample/Snapshot.java").getAsFile())
+                .content()
+                .contains("record Snapshot(int count)");
+    }
+
+    @Test
+    void discoversInlineBindingsFromASelectedTlcScenarioWithoutEnablingPrimaryExports() throws IOException {
+        var model = write("src/main/tlaplus/Stock.tla");
+        Files.writeString(model, "\\* @formal.binding count int\n");
+        write("src/main/tlaplus/Stock/Regression.cfg");
+        project.getPluginManager().apply("java");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension.getIncludes().set(List.of("Stock/Regression.cfg"));
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getSchemaPaths().get()).containsExactly("Stock.bindings");
+        assertThat(bindings.getBindingFiles().getFiles()).containsExactly(model.toFile());
+        assertThat(extension.getExportStates().get()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TLA", "TlA"})
+    void discoversStandaloneTlcModulesWithCaseAliasedExtensions(String suffix) throws IOException {
+        var model = write("src/main/tlaplus/Stock." + suffix);
+        assumeTrue(Files.exists(model.resolveSibling("Stock.tla")));
+        Files.writeString(model, "\\* @formal.binding package sample\n\\* @formal.binding count int\n");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getSchemaPaths().get()).containsExactly("Stock.bindings");
+        assertThat(bindings.getBindingFiles().getFiles()).containsExactly(model.toFile());
+        bindings.generate();
+        assertThat(bindings.getOutputDirectory()
+                        .get()
+                        .file("sample/StockState.java")
+                        .getAsFile())
+                .content()
+                .contains("record StockState(int count)");
+    }
+
+    @Test
+    void ignoresInlineBindingsWhenEveryTlcScenarioForTheModelIsExcluded() throws IOException {
+        var model = write("src/main/tlaplus/Stock.tla");
+        Files.writeString(model, "\\* @formal.binding count int\n");
+        write("src/main/tlaplus/Stock/Regression.cfg");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension.getExcludes().set(List.of("Stock/**"));
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getSchemaPaths().get()).isEmpty();
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void ignoresDanglingCaseAliasesForExcludedTlcConfigurations() throws IOException {
+        var model = write("src/main/tlaplus/Stock.tla");
+        Files.writeString(model, "\\* @formal.binding count int\n");
+        write("src/main/tlaplus/Stock.cfg");
+        var dangling = model.resolveSibling("Excluded.tla");
+        Files.createSymbolicLink(dangling, Path.of("missing.tla"));
+        assumeTrue(Files.exists(model.resolveSibling("excluded.tla"), LinkOption.NOFOLLOW_LINKS));
+        write("src/main/tlaplus/excluded.cfg");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension.getExcludes().set(List.of("excluded.cfg"));
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getSchemaPaths().get()).containsExactly("Stock.bindings");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"allium,allium,Allium", "alloy,als,Alloy"})
+    void deduplicatesLegacySchemasWhoseCasingDiffersFromTheSelectedModel(
+            String language, String extension, String suffix) throws IOException {
+        var model = write("src/main/" + language + "/Stock." + extension);
+        assumeTrue(Files.exists(model.resolveSibling("stock." + extension)));
+        Files.writeString(
+                write("src/main/" + language + "/stock.bindings"), "package sample\nrecord Snapshot\ncount int\n");
+        Files.writeString(write("src/main/" + language + "/Stock.export"), "output count count\n");
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generate" + suffix + "Bindings");
+        assertThat(bindings.getSchemaPaths().get()).containsExactly("Stock.bindings");
+        bindings.generate();
+        assertThat(bindings.getOutputDirectory()
+                        .get()
+                        .file("sample/Snapshot.java")
+                        .getAsFile())
+                .content()
+                .contains("\"Stock." + extension + "\"");
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void generatesTheSameGroupedTlcModelThatWasFingerprintedThroughASymlink() throws IOException {
+        var model = write("models/Stock.tla");
+        Files.writeString(model, "\\* @formal.binding count int\n");
+        var other = write("external/Stock.tla");
+        Files.writeString(other, "\\* @formal.binding count string\n");
+        var configuration = write("external/scenarios/Regression.cfg");
+        Files.createSymbolicLink(projectDirectory.resolve("models/Stock"), configuration.getParent());
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension
+                .getSourceDirectory()
+                .set(project.getLayout().getProjectDirectory().dir("models/Stock"));
+        extension.getBindingPackage().set("sample");
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getBindingFiles().getFiles())
+                .contains(model.toFile())
+                .doesNotContain(other.toFile());
+        bindings.generate();
+        assertThat(bindings.getOutputDirectory()
+                        .get()
+                        .file("sample/StockState.java")
+                        .getAsFile())
+                .content()
+                .contains("record StockState(int count)");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Stock,true,false",
+        "Stock,false,false",
+        "Stock,false,true",
+        "Models/Stock,true,false",
+        "Models/Stock,false,false",
+        "Models/Stock,false,true",
+        "models/Stock,true,false",
+        "models/Stock,false,false",
+        "models/Stock,false,true"
+    })
+    void tracksCaseOnlyModelAliasesOnCaseInsensitiveFilesystems(String name, boolean explicitIncludes, boolean grouped)
+            throws IOException {
+        var model = write("src/main/tlaplus/" + name + ".tla");
+        Files.writeString(model, "\\* @formal.binding record Snapshot\n\\* @formal.binding count int\n");
+        var alias = name.replace("Stock", "stock");
+        assumeTrue(Files.exists(projectDirectory.resolve("src/main/tlaplus/" + alias + ".tla")));
+        write("src/main/tlaplus/" + alias + ".cfg");
+        if (grouped) write("src/main/tlaplus/" + name + "/Regression.cfg");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        if (explicitIncludes) extension.getIncludes().set(List.of(alias + ".cfg"));
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getSchemaPaths().get()).containsExactly(alias + ".bindings");
+        assertThat(bindings.getBindingFiles().getFiles()).containsExactly(model.toFile());
+        bindings.generate();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ς,Σ", "σ,Σ", "ſ,S", "ı,I"})
+    void tracksUnicodeCaseAliases(String modelName, String alias) throws IOException {
+        var model = write("src/main/tlaplus/" + modelName + ".tla");
+        assumeTrue(Files.exists(model.resolveSibling(alias + ".tla")));
+        Files.writeString(model, "\\* @formal.binding record Snapshot\n\\* @formal.binding count int\n");
+        write("src/main/tlaplus/" + alias + ".cfg");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getBindingFiles().getFiles()).containsExactly(model.toFile());
+        bindings.generate();
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void retainsAutomaticExportsForAnUnreadableSingleModel() throws IOException {
+        var model = write("src/main/alloy/Stock.als");
+        Files.writeString(model, "// @formal.binding count int\n// @formal.export constant count 1\n");
+        var permissions = Files.getPosixFilePermissions(model);
+        try {
+            Files.setPosixFilePermissions(model, Set.of());
+            assumeTrue(!Files.isReadable(model));
+            project.getPluginManager().apply("java");
+            project.getPluginManager().apply("io.github.rahulsom.formal.alloy");
+            var extension = (VerificationExtension) project.getExtensions().getByName("alloy");
+            var verifier = (VerificationTask) project.getTasks().getByName("alloyCheck");
+            assertThat(verifier.getExportStates().get()).isTrue();
+            var bindings = (StateBindingsTask) project.getTasks().getByName("generateAlloyBindings");
+            assertThat(catchThrowable(bindings::generate))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContainingAll("Cannot read", model.toString());
+            extension.getExportStates().set(false);
+            assertThat(verifier.getExportStates().get()).isFalse();
+        } finally {
+            Files.setPosixFilePermissions(model, permissions);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"alloy,als,//,constant count 1", "allium,allium,--,output count count"})
+    void validatesBareBindingsWithoutEnablingAutomaticExports(
+            String language, String suffix, String comment, String export) throws IOException {
+        var model = write("src/main/" + language + "/Stock." + suffix);
+        Files.writeString(model, comment + " @formal.binding\n" + comment + " @formal.export " + export + "\n");
+        project.getPluginManager().apply("java");
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        var verify = (VerificationTask) project.getTasks().getByName(language + "Check");
+        assertThat(verify.getExportStates().get()).isFalse();
+        var bindings = (StateBindingsTask)
+                project.getTasks().getByName("generate" + (language.equals("alloy") ? "Alloy" : "Allium") + "Bindings");
+        assertThat(bindings.getSchemaPaths().get()).isEmpty();
+        assertThat(bindings.getValidationPaths().get()).containsExactly("Stock." + suffix);
+        assertThat(catchThrowable(bindings::generate))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContainingAll(model + ":1", "Expected @formal.binding");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void discoversGroupedModelsWithUnlistableParents(boolean excluded) throws IOException {
+        var outside = write("models/Stock.tla");
+        Files.writeString(outside, "\\* @formal.binding count int\n");
+        write("models/Stock/Regression.cfg");
+        var selected = write("models/Stock/Other.tla");
+        Files.writeString(selected, "\\* @formal.binding count int\n");
+        write("models/Stock/Other.cfg");
+        var parent = outside.getParent();
+        var permissions = Files.getPosixFilePermissions(parent);
+        try {
+            Files.setPosixFilePermissions(
+                    parent, Set.of(PosixFilePermission.OWNER_EXECUTE, PosixFilePermission.OWNER_WRITE));
+            assumeTrue(!Files.isReadable(parent));
+            project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+            var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+            extension
+                    .getSourceDirectory()
+                    .set(project.getLayout().getProjectDirectory().dir("models/Stock"));
+            if (excluded) extension.getExcludes().set(List.of("Regression.cfg"));
+            var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+            if (excluded) {
+                assertThat(bindings.getSchemaPaths().get()).containsExactly("Other.bindings");
+                assertThat(bindings.getBindingFiles().getFiles()).containsExactly(selected.toFile());
+            } else {
+                assertThat(bindings.getSchemaPaths().get()).containsExactly("../Stock.bindings", "Other.bindings");
+                assertThat(bindings.getBindingFiles().getFiles())
+                        .containsExactlyInAnyOrder(selected.toFile(), outside.toFile());
+            }
+            bindings.generate();
+        } finally {
+            Files.setPosixFilePermissions(parent, permissions);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void tracksUnicodeEquivalentModelAliases(boolean decomposedModel) throws IOException {
+        var modelName = Normalizer.normalize("Café", decomposedModel ? Normalizer.Form.NFD : Normalizer.Form.NFC);
+        var alias = Normalizer.normalize("Café", decomposedModel ? Normalizer.Form.NFC : Normalizer.Form.NFD);
+        var model = write("src/main/tlaplus/" + modelName + ".tla");
+        assumeTrue(Files.exists(model.resolveSibling(alias + ".tla")));
+        Files.writeString(model, "\\* @formal.binding record Snapshot\n\\* @formal.binding count int\n");
+        write("src/main/tlaplus/" + alias + ".cfg");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        var tracked = bindings.getBindingFiles().getFiles();
+        assertThat(tracked).hasSize(1);
+        assertThat(Files.isSameFile(tracked.iterator().next().toPath(), model)).isTrue();
+        bindings.generate();
+    }
+
+    @Test
+    void keepsExactUnicodeDistinctHardLinkEntries() throws IOException {
+        var composed = write("src/main/tlaplus/Café.tla");
+        var decomposed = composed.resolveSibling(Normalizer.normalize("Café.tla", Normalizer.Form.NFD));
+        assumeTrue(!Files.exists(decomposed));
+        Files.createLink(decomposed, composed);
+        var paths = new SourcePaths();
+        assertThat(paths.canonical(composed)).isEqualTo(composed);
+        assertThat(paths.canonical(decomposed)).isEqualTo(decomposed);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void keepsGeneratedTypeNamesWhenConfigurationCasingDiffers(boolean legacy) throws IOException {
+        var model = write("src/main/tlaplus/Stock.tla");
+        assumeTrue(Files.exists(model.resolveSibling("stock.tla")));
+        if (legacy) {
+            Files.writeString(write("src/main/tlaplus/Stock.bindings"), "count int\n");
+        } else {
+            Files.writeString(model, "\\* @formal.binding count int\n");
+        }
+        write("src/main/tlaplus/stock.cfg");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension.getBindingPackage().set("sample");
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        bindings.generate();
+        for (var type : List.of("StockState", "StockCases")) {
+            assertThat(bindings.getOutputDirectory()
+                            .get()
+                            .file("sample/" + type + ".java")
+                            .getAsFile())
+                    .isFile()
+                    .content()
+                    .contains("\"stock.tla\"", type.equals("StockState") ? "record StockState(" : "class StockCases");
+        }
+    }
+
+    @Test
+    void doesNotTrackUnselectedModelsUnderCaseDistinctParents() throws IOException {
+        var selected = write("src/main/tlaplus/Models/Stock.tla");
+        assumeTrue(!Files.exists(selected.getParent().resolveSibling("models")));
+        var other = write("src/main/tlaplus/models/Other.tla");
+        var unselected = write("src/main/tlaplus/models/Stock.tla");
+        assumeTrue(!Files.isSameFile(selected, unselected));
+        var source = project.getLayout().getProjectDirectory().dir("src/main/tlaplus");
+        assertThat(ConformanceSources.bindingFiles(
+                                source, Set.of("Models/Stock.tla", "models/Other.tla"), project.getObjects())
+                        .getFiles())
+                .containsExactlyInAnyOrder(selected.toFile(), other.toFile());
+    }
+
+    @Test
+    @EnabledOnOs({OS.LINUX, OS.MAC})
+    void tracksInputsThroughLexicalSymlinkParents() throws IOException {
+        var target = write("external/Stock.tla");
+        var source = project.getLayout().getProjectDirectory().dir("src/main/tlaplus");
+        Files.createDirectories(source.getAsFile().toPath());
+        var link = Files.createSymbolicLink(source.getAsFile().toPath().resolve("models"), target.getParent());
+        assertThat(ConformanceSources.bindingFiles(source, Set.of("models/Stock.tla"), project.getObjects())
+                        .getFiles())
+                .containsExactly(link.resolve("Stock.tla").toFile());
+    }
+
+    @Test
+    void doesNotTrackUnselectedCaseDifferingHardLinks() throws IOException {
+        var model = write("src/main/tlaplus/Stock.tla");
+        var unselected = model.resolveSibling("stock.tla");
+        assumeTrue(!Files.exists(unselected));
+        Files.writeString(model, "\\* @formal.binding count int\n");
+        Files.createLink(unselected, model);
+        write("src/main/tlaplus/Stock.cfg");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension.getIncludes().set(List.of("Stock.cfg"));
+        var task = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(task.getBindingFiles().getFiles()).containsExactly(model.toFile());
+    }
+
+    @Test
+    void keepsBindingsForDistinctHardLinkedModelEntries() throws IOException {
+        var east = write("src/main/tlaplus/east/Stock.tla");
+        var west = projectDirectory.resolve("src/main/tlaplus/west/Stock.tla");
+        Files.createDirectories(west.getParent());
+        Files.createLink(west, east);
+        for (var side : List.of("east", "west")) {
+            write("src/main/tlaplus/" + side + "/Stock.cfg");
+            var schema = write("src/main/tlaplus/" + side + "/Stock.bindings");
+            Files.writeString(schema, "package " + side + "\ncount int\n");
+        }
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getSchemaPaths().get()).containsExactly("east/Stock.bindings", "west/Stock.bindings");
+        bindings.generate();
+        for (var side : List.of("east", "west")) {
+            assertThat(bindings.getOutputDirectory()
+                            .get()
+                            .file(side + "/StockState.java")
+                            .getAsFile())
+                    .isFile();
+        }
+    }
+
+    @Test
+    void tracksOlderAlloySidecarNamesAsBindingInputs() throws IOException {
+        var model = write("src/main/alloy/Stock.als.v2.als");
+        Files.writeString(model, "// @formal.binding record Snapshot\n// @formal.binding count string\n");
+        var fallback = write("src/main/alloy/Stock.export.v2.export");
+        Files.writeString(fallback, "constant count value\n");
+        project.getPluginManager().apply("io.github.rahulsom.formal.alloy");
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateAlloyBindings");
+        assertThat(bindings.getBindingFiles().getFiles()).contains(model.toFile(), fallback.toFile());
+    }
+
+    @Test
+    void tracksTheModelThatOwnsAnAlloyFallbackName() throws IOException {
+        var model = write("src/main/alloy/Stock.als.v2.als");
+        Files.writeString(model, "// @formal.binding record Snapshot\n// @formal.binding value string\n");
+        Files.writeString(write("src/main/alloy/Stock.export.v2.export"), "constant value old\n");
+        var owner = write("src/main/alloy/Stock.export.v2.als");
+        project.getPluginManager().apply("io.github.rahulsom.formal.alloy");
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateAlloyBindings");
+        assertThat(bindings.getBindingFiles().getFiles()).contains(owner.toFile());
+    }
+
+    @Test
+    void prunesUnrelatedDirectoriesFromExternalBindingInputs() throws IOException {
+        var model = write("models/Stock.tla");
+        Files.writeString(model, "\\* @formal.binding count int\n");
+        write("models/Stock/Regression.cfg");
+        write("models/unrelated/deep/file.txt");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension
+                .getSourceDirectory()
+                .set(project.getLayout().getProjectDirectory().dir("models/Stock"));
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        var visited = new ArrayList<String>();
+        bindings.getBindingFiles()
+                .getAsFileTree()
+                .visit(file -> visited.add(file.getRelativePath().getPathString()));
+        assertThat(visited).doesNotContain("unrelated", "unrelated/deep", "unrelated/deep/file.txt");
+        assertThat(bindings.getBindingFiles().getFiles()).containsExactly(model.toFile());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "**/*.cfg,**/Other.cf?,true",
+        "**/*.cf?,**/Other.cfg,true",
+        "**/*.cf?,**/Stock.cf?,false",
+        "/Stock.cfg,Other.cfg,true",
+        "//Stock.cfg,Other.cfg,true",
+        "**/*.cfg,/Stock.cfg,false",
+        "/,Other.cfg,true",
+        "**/*.cfg,/,false"
+    })
+    void matchesStandaloneTlcModulesAgainstTheirConfigurationPath(String include, String exclude, boolean expected)
+            throws IOException {
+        var model = write("src/main/tlaplus/Stock.tla");
+        Files.writeString(model, "\\* @formal.binding count int\n");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension.getIncludes().set(List.of(include));
+        extension.getExcludes().set(List.of(exclude));
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getSchemaPaths().get()).hasSize(expected ? 1 : 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"experimental", "/experimental/**", "//experimental//**", "/"})
+    void excludesStandaloneTlcModulesUnderAnExcludedDirectory(String pattern) throws IOException {
+        var model = write("src/main/tlaplus/experimental/Stock.tla");
+        Files.writeString(model, "\\* @formal.binding count int\n");
+        project.getPluginManager().apply("io.github.rahulsom.formal.tlaplus");
+        var extension = (TlaPlusExtension) project.getExtensions().getByName("tlaplus");
+        extension.getExcludes().set(List.of(pattern));
+        var bindings = (StateBindingsTask) project.getTasks().getByName("generateTlcBindings");
+        assertThat(bindings.getSchemaPaths().get()).isEmpty();
     }
 
     @Test
@@ -347,6 +815,23 @@ class VerificationPluginDefaultsTest {
         assertThat(configuration.getExportStates().get()).isFalse();
         configuration.getExportStates().set(true);
         assertThat(configuration.getExportStates().get()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"allium,allium,--,Allium", "alloy,als,//,Alloy"})
+    void keepsMalformedExportDeclarationsEligibleForValidation(
+            String language, String extension, String comment, String suffix) throws IOException {
+        Files.writeString(
+                write("src/main/" + language + "/Stock." + extension),
+                comment + " @formal.binding count string\n" + comment + " @formal.export\n");
+        project.getPluginManager().apply("java");
+        project.getPluginManager().apply("io.github.rahulsom.formal." + language);
+        var configuration = (VerificationExtension) project.getExtensions().getByName(language);
+        assertThat(configuration.getExportStates().get()).isTrue();
+        configuration.getExportStates().set(false);
+        assertThat(configuration.getExportStates().get()).isFalse();
+        var generation = (StateBindingsTask) project.getTasks().getByName("generate" + suffix + "Bindings");
+        assertThat(generation.getPrimarySchemaPaths().get()).isEmpty();
     }
 
     @ParameterizedTest

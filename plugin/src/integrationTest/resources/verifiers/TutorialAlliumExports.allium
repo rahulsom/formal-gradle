@@ -1,0 +1,7 @@
+-- tag::tutorial-exports[]
+-- @formal.export input x x
+-- @formal.export input y y
+-- @formal.export input mode mode
+-- @formal.export initial result false
+-- @formal.export output allowed result
+-- end::tutorial-exports[]

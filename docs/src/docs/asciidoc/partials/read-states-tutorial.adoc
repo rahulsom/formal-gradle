@@ -25,14 +25,14 @@ The verifier plugin adds the support library to the Java test dependencies at it
 Maven Central supplies that library, JUnit, and AssertJ.
 The generated bindings use the project group, `sample`, as their Java package.
 A valid Java package in `group` supplies this default; an unset or invalid group falls back to `formal.generated.tlaplus`.
-The binding schema added below also enables exports automatically for this Java project.
+The binding directive added below also enables exports automatically for this Java project.
 
-Create `src/main/tlaplus/Counter.bindings` to give the exported variable an explicit Java type.
-The package is already determined by `group`, so the schema only needs the field declaration:
+Add this comment to `src/main/tlaplus/Counter.tla` to give the exported variable an explicit Java type.
+The package is already determined by `group`, so the binding only needs the field declaration:
 
-[source,formalbindings]
+[source,tla+]
 ----
-include::{verifiers-dir}/Counter.bindings[]
+include::{verifiers-dir}/TutorialCounterBindings.tla[tag=tutorial-bindings]
 ----
 
 ==== Add a small Java implementation

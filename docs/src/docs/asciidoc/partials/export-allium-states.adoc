@@ -2,7 +2,7 @@
 
 === Export Allium snapshots and check mutations
 
-Create a sibling `<Module>.export` plan for each selected specification.
+Add `-- @formal.export` comments to each selected specification.
 Declare the inputs to enumerate, any initial field values, and the output columns to export.
 Use the <<_finite_allium_snapshots_and_exports,Allium plan reference>> for syntax and the supported language subset.
 
@@ -12,6 +12,6 @@ Run `./gradlew alliumCheck`.
 Inspect `<Module>.states.tsv` under `build/formal/allium`.
 The standard Java `test` task will consume those exports automatically.
 
-To check a deliberate mutation, add a sibling `<Module>.mutations` file naming a true-valued guard and the invariant it protects.
+To check a deliberate mutation, add a `-- @formal.mutation` comment naming a true-valued guard and the invariant it protects.
 Run `alliumCheck` again.
 Each mutation must produce a counterexample for the declared invariant; inspect mutated sources, diagnostics, and counterexample tables in the specification’s report directory.

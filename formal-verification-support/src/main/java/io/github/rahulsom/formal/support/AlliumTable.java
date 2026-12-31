@@ -162,6 +162,38 @@ public final class AlliumTable {
     }
 
     /**
+     * Validates finite export instructions while retaining their source locations in diagnostics.
+     * @param declarations inline or legacy export declarations
+     * @return validated export plan lines
+     * @throws IllegalArgumentException if an export instruction is malformed
+     */
+    public static List<String> readPlan(ModelDirectives declarations) {
+        var lines = declarations.lines();
+        var exported = new HashSet<String>();
+        for (var i = 0; i < lines.size(); i++) {
+            try {
+                checkedPlan(List.of(lines.get(i)));
+                var parts = lines.get(i).split(" ", 3);
+                if (isExported(parts) && !exported.add(parts[1])) {
+                    throw new IllegalArgumentException("Repeated export column: " + parts[1]);
+                }
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalArgumentException(declarations.location(i) + ": " + invalid.getMessage(), invalid);
+            }
+        }
+        for (var i = 0; i < lines.size(); i++) {
+            var parts = lines.get(i).split(" ", 3);
+            if (List.of("map", "replace", "uppercase").contains(parts[0]) && !exported.contains(parts[1])) {
+                throw new IllegalArgumentException(
+                        declarations.location(i) + ": Unknown transform column: " + parts[1]);
+            }
+        }
+        if (exported.isEmpty())
+            throw new IllegalArgumentException(declarations.location(0) + ": At least one export column is required");
+        return lines;
+    }
+
+    /**
      * Reads the column names emitted by a finite Allium export plan.
      * @param plan the export plan lines
      * @return input and output columns in export order
@@ -208,8 +240,31 @@ public final class AlliumTable {
             if (parts.length != expected || List.of(parts).stream().anyMatch(String::isBlank)) {
                 throw new IllegalArgumentException("Invalid export directive: " + line);
             }
+            if (isExported(parts)) requireTsvCell(parts[1], "Export column");
+            if (parts[0].equals("map")) {
+                for (var mapping : parts[2].split(" ")) {
+                    var pair = mapping.split("=", -1);
+                    if (pair.length != 2 || pair[0].isEmpty() || pair[1].isEmpty())
+                        throw new IllegalArgumentException("Invalid export mapping: " + mapping);
+                }
+            } else if (parts[0].equals("witness")) {
+                for (var selector : parts[2].split(",", -1)) {
+                    var pair = selector.split("=", -1);
+                    if (pair.length != 2 || pair[0].isEmpty() || pair[1].isEmpty())
+                        throw new IllegalArgumentException("Invalid witness selector: " + selector);
+                }
+            } else if (parts[0].equals("replace")) {
+                var pair = parts[2].split(" ", 2);
+                if (pair.length != 2)
+                    throw new IllegalArgumentException("Replacement requires source and destination: " + parts[2]);
+            }
         }
         return lines;
+    }
+
+    private static void requireTsvCell(String value, String description) {
+        if (value.indexOf('\t') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0)
+            throw new IllegalArgumentException(description + " cannot contain TSV tabs or line breaks");
     }
 
     private void requireField(String name) {
@@ -243,22 +298,12 @@ public final class AlliumTable {
             if (!names.add(witness[1])) throw new IllegalArgumentException("Repeated witness: " + witness[1]);
             for (var selector : witness[2].split(",", -1)) {
                 var pair = selector.split("=", -1);
-                if (pair.length != 2 || pair[1].isEmpty())
-                    throw new IllegalArgumentException("Invalid witness selector: " + selector);
                 requireField(pair[0]);
             }
         }
         for (var transform : transforms) {
             if (!exported.contains(transform[1]))
                 throw new IllegalArgumentException("Unknown transform column: " + transform[1]);
-            if (transform[0].equals("map")) {
-                for (var mapping : transform[2].split(" ")) {
-                    var pair = mapping.split("=", -1);
-                    if (pair.length != 2 || pair[0].isEmpty() || pair[1].isEmpty())
-                        throw new IllegalArgumentException("Invalid export mapping: " + mapping);
-                }
-            } else if (transform[0].equals("replace") && transform[2].split(" ", 2).length != 2)
-                throw new IllegalArgumentException("Replacement requires source and destination: " + transform[2]);
         }
     }
 
@@ -392,20 +437,17 @@ public final class AlliumTable {
                         unseenWitnesses.remove(witness[1]);
                     }
                 }
-                var row = new ArrayList<String>();
-                for (var column : exported) {
-                    row.add(format(column[1], evalName(column[2], state, cache)));
+                if (!failed.isEmpty() && (expectedViolation.isEmpty() || !failed.contains(expectedViolation))) {
+                    throw new IllegalStateException(
+                            "Unexpected Allium invariant violations " + failed + " at " + state);
                 }
-                if (!failed.isEmpty()) {
-                    if (expectedViolation.isEmpty() || !failed.contains(expectedViolation)) {
-                        throw new IllegalStateException(
-                                "Unexpected Allium invariant violations " + failed + " at " + state);
+                if (expectedViolation.isEmpty() || !failed.isEmpty()) {
+                    var row = new ArrayList<String>();
+                    for (var column : exported) {
+                        row.add(format(column[1], evalName(column[2], state, cache)));
                     }
                     out.write(String.join("\t", row) + "\n");
-                    return count + 1;
-                }
-                if (expectedViolation.isEmpty()) {
-                    out.write(String.join("\t", row) + "\n");
+                    if (!failed.isEmpty()) return count + 1;
                 }
                 count++;
                 for (var field : coverage) observedCoverage.get(field).add(truth(evalName(field, state, cache)));
@@ -589,6 +631,7 @@ public final class AlliumTable {
                 }
             }
         }
+        requireTsvCell(result, "Export value for " + column);
         return result;
     }
 

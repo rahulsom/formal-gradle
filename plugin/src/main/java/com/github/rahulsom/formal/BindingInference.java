@@ -1,11 +1,13 @@
 package com.github.rahulsom.formal;
 
 import io.github.rahulsom.formal.support.AlliumTable;
+import io.github.rahulsom.formal.support.ModelDirectives;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -30,11 +32,19 @@ final class BindingInference {
 
     private BindingInference() {}
 
-    static Map<String, String> infer(StateBindings.Format format, Path model, Path plan) throws IOException {
+    static Map<String, String> infer(StateBindings.Format format, Path model) throws IOException {
+        var exports = format == StateBindings.Format.ALLIUM || format == StateBindings.Format.ALLOY
+                ? ModelDirectives.read(model, "export")
+                : null;
+        return infer(format, model, exports);
+    }
+
+    static Map<String, String> infer(StateBindings.Format format, Path model, ModelDirectives exports)
+            throws IOException {
         return switch (format) {
             case TLC -> tlc(readModel(model, "\\\\\\*[^\\r\\n]*|\\(\\*[\\s\\S]*?\\*\\)"));
-            case ALLIUM -> allium(readModel(model, "--[^\\r\\n]*"), plan);
-            case ALLOY -> alloy(readModel(model, "(?://|--)[^\\r\\n]*|/\\*[\\s\\S]*?\\*/"), plan);
+            case ALLIUM -> allium(readModel(model, "--[^\\r\\n]*"), AlliumTable.readPlan(exports));
+            case ALLOY -> alloy(readModel(model, "(?://|--)[^\\r\\n]*|/\\*[\\s\\S]*?\\*/"), exports);
             case LEAN -> throw new IllegalArgumentException("Lean bindings require explicit column types");
         };
     }
@@ -109,8 +119,7 @@ final class BindingInference {
         return domain.matches("\\{\\s*" + element + "(?:\\s*,\\s*" + element + ")*\\s*}");
     }
 
-    private static Map<String, String> allium(String source, Path plan) throws IOException {
-        var lines = Files.readAllLines(plan);
+    private static Map<String, String> allium(String source, List<String> lines) {
         var enums = new java.util.HashSet<String>();
         ALLIUM_ENUM.matcher(source).results().forEach(result -> enums.add(result.group(1)));
         var declarations = new LinkedHashMap<String, String>();
@@ -140,8 +149,8 @@ final class BindingInference {
         return null;
     }
 
-    private static Map<String, String> alloy(String source, Path plan) throws IOException {
-        var exports = AlloyExportPlan.read(plan);
+    private static Map<String, String> alloy(String source, ModelDirectives declarations) {
+        var exports = AlloyExportPlan.read(declarations);
         var callables = new LinkedHashMap<String, String>();
         ALLOY_CALLABLE
                 .matcher(Pattern.compile(STRING).matcher(source).replaceAll("  "))
@@ -153,21 +162,21 @@ final class BindingInference {
                     callables.put(name, callables.containsKey(name) ? null : type);
                 });
         var lines = exports.instructions().stream()
-                .map(parts -> String.join(" ", parts))
+                .map(parts -> String.join(" ", parts.operation(), parts.column(), parts.expression()))
                 .toList();
         var fields = new LinkedHashMap<String, String>();
         for (var column : exports.columns()) {
-            String type = switch (column[0]) {
+            String type = switch (column.operation()) {
                 case "input", "constant" -> "string";
                 case "strings" -> "string[]";
-                case "output", "fixture" -> callables.get(column[2].split(" ", 2)[0]);
-                default -> throw new IllegalStateException("Unexpected export column " + column[0]);
+                case "output", "fixture" -> callables.get(column.expression().split(" ", 2)[0]);
+                default -> throw new IllegalStateException("Unexpected export column " + column.operation());
             };
-            if (column[0].equals("fixture") && "int".equals(type)) {
+            if (column.operation().equals("fixture") && "int".equals(type)) {
                 // AlloyVerifier.fixture only serializes booleans and strings.
-                fields.put(column[1], null);
+                fields.put(column.column(), null);
             } else {
-                fields.put(column[1], transformed(lines, column[1]) ? "string" : type);
+                fields.put(column.column(), transformed(lines, column.column()) ? "string" : type);
             }
         }
         return fields;

@@ -1,6 +1,6 @@
 === Finite Allium snapshots and exports
 
-A sibling `<Module>.export` plan enables the restricted finite evaluator in `alliumCheck`.
+An inline plan of `-- @formal.export` comments enables the restricted finite evaluator in `alliumCheck`.
 The plugin obtains a `parse` report automatically, enumerates every declared input combination, checks invariants, requires exactly one matching rule, and writes a TSV table.
 Java binding consumers enable exports automatically when all selected specifications have plans.
 Set `allium.exportStates` explicitly to `true` to export without bindings.
@@ -9,9 +9,17 @@ When exports are disabled, tables remain in the per-specification report directo
 State export requires an export plan for each selected specification; it fails if a plan is missing.
 Custom `commandLine` launchers continue to own their verification and exports.
 
-[source,formalexport]
+Compatibility change: with `verifyAlliumSnapshots` enabled (the default for `alliumCheck`), mutation declarations without an export plan now fail instead of skipping snapshot checks.
+Before upgrading, supply an export plan, remove the orphan `.mutations` file, or set `verifyAlliumSnapshots` to `false` if state exports are disabled.
+
+[source,allium]
 ----
-include::{verifiers-dir}/AlliumStock.export[tag=allium-export-plan]
+-- @formal.export initial phase inputs
+-- @formal.export initial passed false
+-- @formal.export input blocked veto
+-- @formal.export output accepted passed
+-- @formal.export coverage passed
+-- @formal.export witness Allowed veto=false,passed=true
 ----
 
 `input <column> <field>` enumerates Boolean values or all variants of a named scalar enum.
@@ -20,14 +28,20 @@ include::{verifiers-dir}/AlliumStock.export[tag=allium-export-plan]
 `coverage <boolean-field>` requires both true and false outcomes across the input domain.
 `+witness <name> <field=value,...>+` requires a reachable result matching every selector.
 `+map <column> <source=destination ...>+`, `replace <column> <source> <destination>`, and `uppercase <column>` apply explicit formatting conversions; field names never select special application behavior.
+Use `""` as the replacement destination to remove text, for example `replace label prefix_ ""`.
+Use `json:<JSON string>` to encode a literal replacement destination, for example `replace label old json:"\"\""` inserts two quote characters.
+Encode a destination beginning with `json:` the same way, for example `json:"json:value"`.
+Column names and final scalar values cannot contain tabs or line breaks because exports use TSV cells.
+Inline replacement destinations reject these characters when read; legacy transforms may use intermediate tabs if a later transform removes them.
+Legacy sidecars treat replacement destinations literally; use this JSON form when migrating literal `""` or a `json:` prefix inline.
 Lists export as JSON arrays and Booleans as `TRUE` or `FALSE` before scalar formatting.
 Transforms on list-valued columns fail explicitly.
 
-An optional sibling `<Module>.mutations` file names a true-valued guard and its expected invariant:
+An optional `-- @formal.mutation` comment names a true-valued guard and its expected invariant:
 
-[source,formalmutations]
+[source,allium]
 ----
-include::{verifiers-dir}/Stock.mutations[tag=allium-mutations]
+-- @formal.mutation require_veto Veto
 ----
 
 Each guard must be a declared true Boolean field referenced by the rules, directly or through derived fields.

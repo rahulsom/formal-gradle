@@ -1,8 +1,34 @@
 [[binding-reference]]
 
-=== Binding inference, schemas, and generated APIs
+=== Binding inference, directives, and generated APIs
 
 Inference reads source and export plans without running any verifier.
+
+Place each directive on its own native line comment, followed by the declaration text.
+The three directive names are `@formal.binding`, `@formal.export`, and `@formal.mutation`.
+Binding declarations work in all four model languages; export plans apply to Allium and Alloy, and mutation declarations apply to Allium.
+
+[cols="1,2"]
+|===
+|Language |Comment syntax
+
+|TLA+ |`\* @formal.binding count int`
+|Allium |`-- @formal.binding count int`
+|Alloy |`// @formal.binding count int` (also accepts `--`)
+|Lean |`-- @formal.binding count int`
+|===
+
+In TLA+, Allium, and Alloy, directives may appear anywhere native standalone line comments are allowed.
+In Allium, keep the `-- allium: 3` version marker as the first nonblank line, before any directives.
+In Lean, put all directives in the leading ordinary comment preamble, before documentation comments, imports, or other commands.
+Blank lines, ordinary line comments, and nested ordinary block comments may appear in this preamble.
+Top-level Lean documentation comments (`/-!` and `/--`) end the preamble because Lean parses them as commands.
+In files with imports, place Lean documentation comments after the imports as Lean requires.
+Comments after the first Lean import or noncomment command are not read as directives.
+This keeps directive discovery independent of Lean macros that define custom string syntax.
+Do not place them in block comments, strings, or after code on the same line.
+Binding declarations automatically enable generation for that model, without an explicit `bindingPackage`.
+See <<_finite_allium_snapshots_and_exports>> and <<_alloy_command_expectations_and_exports>> for export and mutation examples.
 
 * TLC recognizes direct variable memberships in a conjunctive `TypeOK`.
   It supports `BOOLEAN`, `Nat`, `Int`, integer ranges, `STRING`, nonempty sets of string or integer literals and names defined as those domains.
@@ -18,37 +44,41 @@ Inference reads source and export plans without running any verifier.
 * TSV scalar formatting transforms produce text bindings.
   Configure Java enum names and mappings explicitly.
 
-Use an optional sibling schema such as `inventory/Stock.bindings` to select fields or override types.
+Add `@formal.binding` comments to the model to select fields or override types.
 A field name by itself keeps the inferred type.
-A schema can override the configured Java package.
-Without a schema package or explicit `bindingPackage`, generation uses `project.group` when it is a valid Java package.
+A binding directive can override the configured Java package.
+Without a binding package declaration or explicit `bindingPackage`, generation uses `project.group` when it is a valid Java package.
 Otherwise it uses `formal.generated.<language>`, where the language is `allium`, `tlaplus`, `alloy`, or `lean`.
-A field-only schema therefore needs no package configuration.
+A field-only binding therefore needs no package configuration.
 
-[source,formalbindings]
+[source,tla+]
 ----
-include::{verifiers-dir}/Stock.bindings[tag=binding-schema]
+\* @formal.binding package sample
+\* @formal.binding count int
+\* @formal.binding actions enum[] Action ADD=add REMOVE=remove
 ----
 
-The optional first line declares the Java package.
-An optional `record ClassName` line names the generated Java record. Put it before the fields and after the package declaration, if present.
+An optional first binding directive declares the Java package.
+An optional `record ClassName` directive names the generated Java record.
+Put it before the fields and after the package declaration, if present.
 By default, the record name is the model file stem followed by `State`.
 The names `java` and `io` are reserved for package references in generated code and cannot name records or enums.
-Each field line selects an exported variable or column.
-A type on that line overrides inference.
-For Alloy, Allium, and TLC, a schema with no field lines infers all fields.
+Each field directive selects an exported variable or column.
+A type in that directive overrides inference.
+For Alloy, Allium, and TLC, a binding with only a package or record directive infers all fields.
+When migrating an empty or comment-only `.bindings` sidecar, add `@formal.binding record <current generated name>` in a native line comment before removing the sidecar to keep field inference enabled.
 Unsupported or ambiguous fields require an explicit type.
 Supported types are `int`, `boolean`, `string`, `int[]`, `string[]`, `enum`, and `enum[]`.
 The tuple types produce immutable Java lists, including empty tuples.
 Enum fields declare a Java enum name followed by one or more `JAVA_CONSTANT=exportedValue` mappings.
 Use the decoded TLC string or the TSV value after export formatting.
-Blank lines and lines beginning with `#` are ignored.
+Ordinary comments are ignored.
 
 The binding generation tasks add the generated records to the standard Java test source set.
-For a selected Lean file, a sibling `.bindings` schema opts it into `generateLeanBindings` and declares an explicit type for each selected column.
+For a selected Lean file, `-- @formal.binding` comments opt it into `generateLeanBindings` and declare an explicit type for each selected column.
 The task validates the TSV printed by Lean and generates the record in the same test source set.
-For Allium and Alloy, generation validates schema fields against the sibling `.export` plan, using the column names emitted in the table header.
-A schema can select a subset of the exported columns.
+For Allium and Alloy, generation validates binding fields against the model’s `@formal.export` plan, using the column names emitted in the table header.
+Binding directives can select a subset of the exported columns.
 TSV list fields are decoded from JSON arrays, and Boolean fields use `TRUE` and `FALSE`.
 The generation tasks run before test compilation.
 Lean runs before binding generation. Allium, Alloy, and TLC run through the test export dependencies.
@@ -58,10 +88,15 @@ Lean runs before binding generation. Allium, Alloy, and TLC run through the test
 include::{verifiers-dir}/StockTest.java[tag=binding-stream,indent=0]
 ----
 
-This table example selects the `accepted`, `contents`, and `label` fields in its binding schema.
+This table example selects the `accepted`, `contents`, and `label` fields in its binding directives.
 Use `StockState.stream()` to read every state.
-The generated TLC companion is named after the module with a `Cases` suffix, such as `StockCases`.
+Every TLC record provides `stream(Path dump)` for reading a dump supplied by the caller and `counterexample(configuration)` for scenario traces.
+For inline TLC bindings, the no-argument `stream()` reader requires a selected primary configuration with a same-named sibling module inside `sourceDirectory`.
+Standalone modules and modules selected only through grouped scenarios do not provide that reader.
+When a primary configuration is selected, the generated TLC companion is named after the module with a `Cases` suffix, such as `StockCases`.
 Its `+matching(...)+` method filters on raw TLC variables and returns the generated record type.
+Migrating a legacy TLC binding to inline directives for a module inside `sourceDirectory` without a selected primary configuration removes both the no-argument `stream()` reader and the `Cases` companion.
+Use `stream(Path dump)` with a supplied dump, or select a primary configuration to retain both convenience APIs.
 For example, if your model uses a Boolean `done` flag, select it explicitly and use `distinct()` to keep one copy of each record.
 The second selection filters on a raw integer variable named `record`.
 

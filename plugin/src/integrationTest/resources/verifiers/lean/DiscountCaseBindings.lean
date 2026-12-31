@@ -1,0 +1,7 @@
+-- tag::tutorial-bindings[]
+-- @formal.binding package sample
+-- @formal.binding record DiscountCase
+-- @formal.binding subtotalCents int
+-- @formal.binding member boolean
+-- @formal.binding discountCents int
+-- end::tutorial-bindings[]

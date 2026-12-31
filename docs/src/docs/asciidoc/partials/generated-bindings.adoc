@@ -2,11 +2,11 @@
 
 === Generate Java state bindings
 
-For Allium, TLA+, and Alloy models, add a sibling `.bindings` schema to generate Java test bindings with a package derived from your project group.
+For Allium, TLA+, and Alloy models, add `@formal.binding` comments to each model to generate Java test bindings with a package derived from your project group.
 Java projects automatically export states for those bindings when the selected models support exports.
-TLC requires a primary configuration and sibling module; Allium and Alloy require export plans, with a plan for every selected Allium specification.
+TLC exports require a primary configuration and sibling module; Allium and Alloy require export plans, with a plan for every selected Allium specification.
 
-To infer bindings directly from models without a schema, set `bindingPackage` explicitly:
+To infer bindings directly from models without explicit declarations, set `bindingPackage` explicitly:
 
 [source,kotlin]
 ----
@@ -17,6 +17,6 @@ The same convention applies in the `allium` and `alloy` blocks.
 Set `generateBindings.set(false)` on a verifier to disable generation.
 
 Run `./gradlew test` to generate bindings, verify models, and read exports in Java tests.
-If inference cannot determine a field type, add a sibling `.bindings` schema as described in <<binding-reference>>.
+If inference cannot determine a field type, add `@formal.binding` comments to each model as described in <<binding-reference>>.
 For complete examples, follow the <<read-allium-states-tutorial,Allium>>, <<read-states-tutorial,TLA+>>, or <<read-alloy-states-tutorial,Alloy>> Java conformance tutorial.
 See <<_scenario_expectations_and_conformance_exports>> for test input wiring.
