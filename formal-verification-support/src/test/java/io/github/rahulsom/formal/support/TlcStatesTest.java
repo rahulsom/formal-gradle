@@ -18,10 +18,14 @@ class TlcStatesTest {
 
     @Test
     void readsWrappedTuplesAndDecodesEscapedScalarStrings() throws Exception {
-        var input = "State 1:\r\n/\\ scenario = \"mixed\"\r\n"
-                + "/\\ author = \"a\\\"b\\\\c\"\r\n"
-                + "/\\ files = <<\"build.gradle\",\r\n   \"path, with spaces.java\">>\r\n"
-                + "/\\ goFix = FALSE\r\n";
+        var input = """
+            State 1:\r
+            /\\ scenario = "mixed"\r
+            /\\ author = "a\\\"b\\\\c"\r
+            /\\ files = <<"build.gradle",\r
+               "path, with spaces.java">>\r
+            /\\ goFix = FALSE\r
+            """;
         var dump = directory.resolve("fixture.dump");
         Files.writeString(dump, input);
         var states = TlcStates.read(dump, List.of("scenario", "author", "files", "goFix"));
@@ -64,7 +68,12 @@ class TlcStatesTest {
     @Test
     void streamsWithoutParsingTheWholeDump() throws Exception {
         var dump = directory.resolve("lazy.dump");
-        Files.writeString(dump, "State 1:\n/\\ name = \"valid\"\nState 2:\n/\\ other = TRUE\n");
+        Files.writeString(dump, """
+            State 1:
+            /\\ name = "valid"
+            State 2:
+            /\\ other = TRUE
+            """);
         try (var states = TlcStates.stream(dump, List.of("name"))) {
             assertThat(states.findFirst().orElseThrow().get("name")).isEqualTo("valid");
         }
@@ -79,7 +88,10 @@ class TlcStatesTest {
                 "State 1:\n",
                 "State 1:\n/\\ other = TRUE\n",
                 "State 1:\n/\\ name = TRUE\n/\\ name = FALSE\n",
-                "State 1:\n/\\ name = \"unterminated\n"
+                """
+                    State 1:
+                    /\\ name = "unterminated
+                    """
             })
     void rejectsEmptyMalformedOrIncompleteStates(String input) {
         assertThatThrownBy(() -> TlcStates.read(new StringReader(input), List.of("name")))

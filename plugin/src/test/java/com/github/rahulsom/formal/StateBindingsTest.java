@@ -102,7 +102,7 @@ class StateBindingsTest {
     @Test
     void readsASuppliedDumpWithInlineBindingsWithoutAPrimaryConfiguration() throws Exception {
         assertThat(System.getProperty("formal.tlaplus.exportDirectory")).isNull();
-        Files.writeString(directory.resolve("Stock.tla"), """
+        Files.writeString(directory.resolve("Stock.tla"), /* language=TLA+ */ """
                 \\* @formal.binding package sample
                 \\* @formal.binding count int
                 \\* @formal.binding ready boolean
@@ -304,7 +304,7 @@ class StateBindingsTest {
 
     @Test
     void reportsTheOriginalLineOfAnInvalidBindingType() throws Exception {
-        var model = Files.writeString(directory.resolve("Stock.tla"), """
+        var model = Files.writeString(directory.resolve("Stock.tla"), /* language=TLA+ */ """
             \\* @formal.binding package sample
             \\* ordinary comment
             \\* @formal.binding count invalid
@@ -402,7 +402,7 @@ class StateBindingsTest {
 
     @Test
     void reportsTheModelForInlineGeneratedTypeConflicts() throws IOException {
-        var model = Files.writeString(directory.resolve("Stock.tla"), """
+        var model = Files.writeString(directory.resolve("Stock.tla"), /* language=TLA+ */ """
             \\* @formal.binding package io.github.rahulsom.formal.support
             \\* @formal.binding record TlcStates
             \\* @formal.binding count int
@@ -470,7 +470,10 @@ class StateBindingsTest {
     void compilesEnumsNamedAfterTheStateParameter(StateBindings.Format format) throws Exception {
         Files.writeString(directory.resolve("Stock.export"), "output first first\noutput second second\n");
         var report = Files.createDirectories(directory.resolve("reports/Stock.lean"));
-        Files.writeString(report.resolve("verification.log"), "first\tsecond\nready\t[\"ready\"]\n");
+        Files.writeString(report.resolve("verification.log"), """
+            first\tsecond
+            ready\t["ready"]
+            """);
         var record = generate(format, """
             first enum state READY=ready
             second enum[] _state READY=ready

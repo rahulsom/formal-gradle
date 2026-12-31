@@ -21,7 +21,7 @@ class LeanDistributionTest {
         var helper = Files.createDirectories(root.resolve("A")).resolve("Helper.lean");
         var main = root.resolve("Main.lean");
         Files.writeString(helper, "def helper := True\n");
-        Files.writeString(main, """
+        Files.writeString(main, /* language=lean4 */ """
                 /-
                 import Missing.Commented
                 -/
@@ -40,7 +40,7 @@ class LeanDistributionTest {
         var helper = Files.createDirectories(root.resolve("Z")).resolve("Helper.lean");
         var main = root.resolve("Main.lean");
         Files.writeString(helper, "def helper := True\n");
-        Files.writeString(main, """
+        Files.writeString(main, /* language=lean4 */ """
                 public meta import
                   Z.Helper
                 example : helper := by trivial
@@ -54,7 +54,7 @@ class LeanDistributionTest {
     @Test
     void ignoresImportTextInsideMultilineStrings() throws IOException {
         var root = temporaryDirectory;
-        var main = Files.writeString(root.resolve("Main.lean"), """
+        var main = Files.writeString(root.resolve("Main.lean"), /* language=lean4 */ """
                 def text := "
                 import Main
                 "

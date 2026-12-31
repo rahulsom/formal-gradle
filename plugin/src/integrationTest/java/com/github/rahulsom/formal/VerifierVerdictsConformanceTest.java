@@ -49,7 +49,7 @@ class VerifierVerdictsConformanceTest {
                 case "unsat" -> " expect 0";
                 default -> "";
             };
-            Files.writeString(models.resolve("Verdict.als"), """
+            Files.writeString(models.resolve("Verdict.als"), /* language=alloy */ """
                     sig Item {}
                     pred observed { some Item }
                     pred %s { %s }
@@ -78,7 +78,7 @@ class VerifierVerdictsConformanceTest {
     @Test
     void rejectsAmbiguousExportCommands() throws IOException {
         var models = Files.createDirectory(project.resolve("models"));
-        Files.writeString(models.resolve("Ambiguous.als"), """
+        Files.writeString(models.resolve("Ambiguous.als"), /* language=alloy */ """
                 sig Item {}
                 pred Export { some Item }
                 run Export for 1 expect 1

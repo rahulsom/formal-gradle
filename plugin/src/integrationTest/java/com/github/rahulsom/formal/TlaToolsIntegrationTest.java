@@ -38,14 +38,14 @@ class TlaToolsIntegrationTest {
         var module = write(
                 "src/main/tlaplus/" + (name.equals("quint") ? "quint" : "symbolic") + "/nested/Counter."
                         + (name.equals("quint") ? "qnt" : "tla"),
-                name.equals("quint") ? """
+                name.equals("quint") ? /* language=Quint */ """
                 module Counter {
                     var n: int
                     action init = n' = 0
                     action step = n' = n + 1
                     run incrementTest = init.then(step).expect(n == 1)
                 }
-                """ : """
+                """ : /* language=TLA+ */ """
                 ---- MODULE Counter ----
                 EXTENDS Integers
                 VARIABLE
@@ -89,7 +89,7 @@ class TlaToolsIntegrationTest {
         var java = Path.of(System.getProperty("java.home"), "bin", "java")
                 .toString()
                 .replace("\\", "\\\\");
-        var launcher = write("Verifier.java", """
+        var launcher = write("Verifier.java", /* language=JAVA */ """
                 import java.nio.file.*;
                 class Verifier {
                     public static void main(String[] args) throws Exception {
@@ -131,7 +131,7 @@ class TlaToolsIntegrationTest {
     @Test
     void emptySourcesDoNotResolveAnUnavailableJavaToolchain() throws IOException {
         consumer();
-        append("""
+        append(/* language=kotlin */ """
                 tlaplus {
                     apalacheJavaLauncher.set(javaToolchains.launcherFor {
                         languageVersion.set(JavaLanguageVersion.of(999))
@@ -146,8 +146,12 @@ class TlaToolsIntegrationTest {
     }
 
     private void consumer() throws IOException {
-        write("settings.gradle.kts", "rootProject.name = \"tla-tools-consumer\"\n");
-        write("build.gradle.kts", "plugins { id(\"io.github.rahulsom.formal.tlaplus\") }\n");
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "tla-tools-consumer"
+            """);
+        write("build.gradle.kts", /* language=kotlin */ """
+            plugins { id("io.github.rahulsom.formal.tlaplus") }
+            """);
     }
 
     private void append(String text) throws IOException {

@@ -101,7 +101,7 @@ class TlapsProvisioningTest {
                                 .replace(
                                         "tlapsRepository()",
                                         "tlapsRepository(layout.projectDirectory.dir(\"mirror\").asFile.toURI().toString())")
-                        + """
+                        + /* language=kotlin */ """
 
                 val overlap = providers.gradleProperty("overlappingOutputs").isPresent
                 val proofTarget = providers.gradleProperty("proofTarget").getOrElse("nested")
@@ -110,7 +110,7 @@ class TlapsProvisioningTest {
                     if (overlap) reportDirectory.set(sourceDirectory.dir("nested"))
                 }
                 """);
-        Files.writeString(project.resolve("settings.gradle.kts"), """
+        Files.writeString(project.resolve("settings.gradle.kts"), /* language=kotlin */ """
 
                 buildCache { local { directory = file(".gradle/verification-cache") } }
                 """, StandardOpenOption.APPEND);
@@ -209,7 +209,7 @@ class TlapsProvisioningTest {
         }
         var executable = bundle.resolve("tlapm/bin/tlapm");
         Files.createDirectories(executable.getParent());
-        Files.writeString(executable, """
+        Files.writeString(executable, /* language="Shell Script" */ """
                 #!/bin/sh
                 printf 'solver=%s\\n' "${TLAPM_SMT_SOLVER-bundled}"
                 printf 'flatten=<%s>\\n' "${TLAPM_FLATTEN-unset}"
@@ -245,8 +245,10 @@ class TlapsProvisioningTest {
 
     @Test
     void skipsDistributionResolutionWithoutProofSources() throws IOException {
-        Files.writeString(project.resolve("settings.gradle.kts"), "rootProject.name = \"no-proofs\"\n");
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("settings.gradle.kts"), /* language=kotlin */ """
+            rootProject.name = "no-proofs"
+            """);
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 """);
         assertThat(runner("--offline").build().task(":tlaps").getOutcome()).isEqualTo(NO_SOURCE);
@@ -254,8 +256,10 @@ class TlapsProvisioningTest {
     }
 
     private Path consumer() throws IOException {
-        Files.writeString(project.resolve("settings.gradle.kts"), "rootProject.name = \"tlaps-provisioning\"\n");
-        Files.writeString(project.resolve("build.gradle.kts"), """
+        Files.writeString(project.resolve("settings.gradle.kts"), /* language=kotlin */ """
+            rootProject.name = "tlaps-provisioning"
+            """);
+        Files.writeString(project.resolve("build.gradle.kts"), /* language=kotlin */ """
                 plugins { id("io.github.rahulsom.formal.tlaplus") }
                 extensions.configure<com.github.rahulsom.formal.TlaPlusExtension>("tlaplus") {
                     tlapsRepository()
@@ -267,7 +271,7 @@ class TlapsProvisioningTest {
                 """);
         var sources = Files.createDirectories(project.resolve("proof sources/nested"));
         Files.writeString(sources.resolve("Helper.tla"), "---- MODULE Helper ----\nBound == 2\n====\n");
-        return Files.writeString(sources.resolve("Proof.tla"), """
+        return Files.writeString(sources.resolve("Proof.tla"), /* language=TLA+ */ """
                 ---- MODULE Proof ----
                 EXTENDS Naturals, TLAPS, Helper
                 THEOREM Arithmetic == Bound + 1 = 3

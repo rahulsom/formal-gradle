@@ -323,9 +323,20 @@ class ModelDirectivesTest {
     @ValueSource(
             strings = {
                 "import Lean\n-- @formal.binding ignored int",
-                "def text := render!\"{\"/-\"}\"\n-- @formal.binding ignored int",
-                "def text := r#\"\n-- @formal.binding ignored int\n\"#",
-                "def text := \"\n-- @formal.bindng ignored int\n\""
+                /* language=lean4 */ """
+                    def text := render!"{"/-"}"
+                    -- @formal.binding ignored int\
+                    """,
+                /* language=lean4 */ """
+                    def text := r#"
+                    -- @formal.binding ignored int
+                    "#\
+                    """,
+                /* language=lean4 */ """
+                    def text := "
+                    -- @formal.bindng ignored int
+                    "\
+                    """
             })
     void readsOnlyTheLeanDirectivePreamble(String code) throws Exception {
         var model = Files.writeString(
@@ -341,8 +352,10 @@ class ModelDirectivesTest {
 
     @Test
     void doesNotEnableBindingsFromLeanCommentsAfterCode() throws Exception {
-        var model = Files.writeString(
-                directory.resolve("Stock.lean"), "def text := render!\"{\"/-\"}\"\n-- @formal.binding ignored int\n");
+        var model = Files.writeString(directory.resolve("Stock.lean"), /* language=lean4 */ """
+                    def text := render!"{"/-"}"
+                    -- @formal.binding ignored int
+                    """);
         assertThat(ModelDirectives.discover(model, "binding").present()).isFalse();
         assertThat(ModelDirectives.read(model, "binding").present()).isFalse();
     }
@@ -464,9 +477,11 @@ class ModelDirectivesTest {
 
     @Test
     void preservesAlliumStringsAcrossEscapedLineFeeds() throws Exception {
-        var model = Files.writeString(
-                directory.resolve("Stock.allium"),
-                "value \"continued\\\n-- @formal.binding ignored int\"\n-- @formal.binding count int\n");
+        var model = Files.writeString(directory.resolve("Stock.allium"), /* language=allium */ """
+                    value "continued\\
+                    -- @formal.binding ignored int"
+                    -- @formal.binding count int
+                    """);
         assertThat(ModelDirectives.read(model, "binding").lines()).containsExactly("count int");
     }
 

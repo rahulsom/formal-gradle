@@ -22,7 +22,7 @@ class VerifierProcessTest {
     @ParameterizedTest
     @ValueSource(ints = {1000, 3000})
     void forwardsBoundedWarningPrefixesAndRetainsCompleteLogs(int length) throws Exception {
-        var source = Files.writeString(directory.resolve("Warnings.java"), """
+        var source = Files.writeString(directory.resolve("Warnings.java"), /* language=JAVA */ """
                 import java.nio.charset.StandardCharsets;
                 public class Warnings {
                     public static void main(String[] args) {

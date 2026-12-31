@@ -88,7 +88,7 @@ class OpenJmlIntegrationTest {
         var entry = write(
                 "library-src/library/Entry.java",
                 "package library; public class Entry extends internal.EntryBase {}\n");
-        var entryBase = write("library-src/internal/EntryBase.java", """
+        var entryBase = write("library-src/internal/EntryBase.java", /* language=JAVA */ """
                 package internal;
                 public class EntryBase {
                     public static void main(String[] args) {
@@ -130,7 +130,7 @@ class OpenJmlIntegrationTest {
             Files.createDirectories(jar.getParent());
             try (var output = new JarOutputStream(Files.newOutputStream(jar), manifest)) {}
         }
-        append("""
+        append(/* language=kotlin */ """
                 apply(plugin = "application")
                 configure<JavaApplication> {
                     mainModule.set("application")
@@ -147,7 +147,7 @@ class OpenJmlIntegrationTest {
                 """);
         write("src/main/resources/message.txt", "module-resource");
         write("src/main/resources/assets/message.txt", "nested-module-resource");
-        write("src/main/java/example/DependencyMain.java", """
+        write("src/main/java/example/DependencyMain.java", /* language=JAVA */ """
                 package example;
                 public class DependencyMain extends library.Entry {}
                 """);
@@ -155,7 +155,7 @@ class OpenJmlIntegrationTest {
         write(
                 "src/main/java/module-info.java",
                 "module application { requires library; requires jdk.incubator.vector; uses library.Service; }\n");
-        write("src/main/java/example/Main.java", """
+        write("src/main/java/example/Main.java", /* language=JAVA */ """
                 package example;
                 public class Main extends hidden.Base {
                     static { initialized = true; }
@@ -163,7 +163,7 @@ class OpenJmlIntegrationTest {
                     public static int proven() { return 1; }
                 }
                 """);
-        write("src/main/java/hidden/Base.java", """
+        write("src/main/java/hidden/Base.java", /* language=JAVA */ """
                 package hidden;
                 import example.Main;
                 import library.Service;
@@ -204,7 +204,9 @@ class OpenJmlIntegrationTest {
 
     @Test
     void verifiesTheTutorialContractAndReportsAFailedPostcondition() throws IOException {
-        write("settings.gradle.kts", "rootProject.name = \"openjml-tutorial\"\n");
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "openjml-tutorial"
+            """);
         try (var build = getClass().getResourceAsStream("/examples/tutorial-openjml.gradle.kts")) {
             write(
                     "build.gradle.kts",
@@ -240,7 +242,7 @@ class OpenJmlIntegrationTest {
             var build = project.resolve("build.gradle.kts");
             Files.writeString(build, imports + Files.readString(build) + text.substring(imports.length()));
         }
-        append("""
+        append(/* language=kotlin */ """
                 apply(plugin = "application")
                 configure<JavaApplication> {
                     mainClass.set("Counter")
@@ -288,7 +290,7 @@ class OpenJmlIntegrationTest {
         }
         write("src/main/resources/message.txt", "application-resource");
         write("extra-resources/generated.txt", "generated-resource");
-        var dependency = write("Dependency.java", """
+        var dependency = write("Dependency.java", /* language=JAVA */ """
                 package library;
                 import java.nio.charset.StandardCharsets;
                 public class Dependency {
@@ -329,7 +331,7 @@ class OpenJmlIntegrationTest {
                                 classes.toString(),
                                 dependency.toString()))
                 .isZero();
-        write("dependency classes/library/Dependency.jml", """
+        write("dependency classes/library/Dependency.jml", /* language=JAVA */ """
                 package library;
                 public class Dependency {
                     //@ requires n >= 0 && n < Integer.MAX_VALUE;
@@ -339,7 +341,7 @@ class OpenJmlIntegrationTest {
                     public static void show(String[] args) throws Exception;
                 }
                 """);
-        var source = write("src/main/java/Counter.java", """
+        var source = write("src/main/java/Counter.java", /* language=JAVA */ """
                 import library.Dependency;
                 public class Counter {
                     public static int increment(int n) { return Dependency.increment(n); }
@@ -349,7 +351,7 @@ class OpenJmlIntegrationTest {
                     }
                 }
                 """);
-        var specification = write("src/main/java/Counter.jml", """
+        var specification = write("src/main/java/Counter.jml", /* language=JAVA */ """
                 public class Counter {
                     //@ requires n >= 0 && n < Integer.MAX_VALUE;
                     //@ ensures \\result == n + 1;
@@ -426,7 +428,9 @@ class OpenJmlIntegrationTest {
         assertThat(violated.task(":openjmlRacRun").getOutcome()).isEqualTo(SUCCESS);
         assertThat(Files.readString(runtimeLog)).contains("JML postcondition is false");
         Files.writeString(specification, Files.readString(specification).replace("n + 2", "n + 1"));
-        append("tasks.named<OpenJmlRunTask>(\"openjmlRacRun\") { arguments.set(listOf(\"exit\")) }\n");
+        append(/* language=kotlin */ """
+            tasks.named<OpenJmlRunTask>("openjmlRacRun") { arguments.set(listOf("exit")) }
+            """);
         assertThat(runner("openjmlRacRun", "--offline").buildAndFail().getOutput())
                 .contains("OpenJML failed (exit 7)");
         Files.writeString(source, "not Java");
@@ -439,14 +443,17 @@ class OpenJmlIntegrationTest {
     }
 
     private void consumer() throws IOException {
-        write("settings.gradle.kts", "rootProject.name = \"openjml-consumer\"\n");
-        write(
-                "build.gradle.kts",
-                "import java.util.concurrent.Callable\nplugins { id(\"io.github.rahulsom.formal.openjml\") }\n");
+        write("settings.gradle.kts", /* language=kotlin */ """
+            rootProject.name = "openjml-consumer"
+            """);
+        write("build.gradle.kts", /* language=kotlin */ """
+                    import java.util.concurrent.Callable
+                    plugins { id("io.github.rahulsom.formal.openjml") }
+                    """);
     }
 
     private void useCompilerFixture() throws IOException {
-        append("""
+        append(/* language=kotlin */ """
                 tasks.named<com.github.rahulsom.formal.OpenJmlProvisionTask>("provisionOpenjml") {
                     installationDirectory.fileValue(file(providers.gradleProperty("compilerFixture").get()))
                 }
@@ -456,9 +463,12 @@ class OpenJmlIntegrationTest {
     // The compiler cases use one real installation. The provisioning cases exercise their own installations.
     private static synchronized Path compilerInstallation() throws IOException {
         if (compilerInstallation == null) {
-            Files.writeString(toolProject.resolve("settings.gradle.kts"), "rootProject.name = \"openjml-fixture\"\n");
-            Files.writeString(
-                    toolProject.resolve("build.gradle.kts"), "plugins { id(\"io.github.rahulsom.formal.openjml\") }\n");
+            Files.writeString(toolProject.resolve("settings.gradle.kts"), /* language=kotlin */ """
+                rootProject.name = "openjml-fixture"
+                """);
+            Files.writeString(toolProject.resolve("build.gradle.kts"), /* language=kotlin */ """
+                        plugins { id("io.github.rahulsom.formal.openjml") }
+                        """);
             var source = toolProject.resolve("src/main/java/Fixture.java");
             Files.createDirectories(source.getParent());
             Files.writeString(source, "class Fixture {}\n");
