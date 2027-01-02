@@ -49,10 +49,17 @@ Automatic provisioning supports macOS on ARM64 and glibc-based Linux on ARM64 an
 The bundled Linux Z3 requires glibc 2.38 or later and libstdc++ with `GLIBCXX_3.4.32` support.
 On older Linux x86-64 systems, select TLAPS 1.5.0 as described below, or configure a compatible local installation with `tlapsCommandLine`.
 Register its upstream repository with `tlaplus { tlapsRepository() }`, or supply an HTTPS or `file:` mirror to `tlapsRepository(url)`.
-The first run verifies the archive against GitHub release metadata, the mirror's `X-Checksum-Sha256` header, or a `.sha256` sidecar.
-Set `FORMAL_TLAPS_GITHUB_TOKEN` to authenticate GitHub metadata requests.
+By default, Gradle resolves the archive through `tlapsTool`, using the configured repositories, dependency verification, and resolution rules.
+Gradle treats TLAPS versions ending in `-pre` or `-SNAPSHOT` as changing and revalidates them on each online resolution.
+The plugin still verifies the SHA-256 digest before installing a new archive.
+To opt in to provisioning the default rolling release directly from GitHub, set `tlapsDirectGitHubDownload.set(true)` inside `tlaplus`.
+This mode bypasses Gradle dependency resolution and verification for that archive. The plugin uses GitHub's SHA-256 digest to verify both downloads and cached archives.
+Each online build selects the current platform asset and caches it by asset ID. The shared cache retains the latest verified archive and any archives in use by active builds.
+Mirrors supply the expected SHA-256 digest in an `X-Checksum-Sha256` header or a `.sha256` sidecar.
+Set `FORMAL_TLAPS_GITHUB_TOKEN` to authenticate GitHub API requests.
 Verified installations under `build/tools/tlaps/` are reusable offline; the plugin checks the complete installation's contents and executable permissions before reuse.
-An absent or damaged installation requires online verification, a file mirror, or an explicit `tlapsToolSha256` digest.
+With direct GitHub provisioning, offline builds can reinstall the rolling release from its last verified cached archive.
+Other absent or damaged installations require online verification, a file mirror, or an explicit `tlapsToolSha256` digest.
 Run `./gradlew tlaps` to check proofs directly, or opt in to running it alongside TLC during `check`.
 
 [source,kotlin]

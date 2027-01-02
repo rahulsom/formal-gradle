@@ -33,6 +33,7 @@ record TlapsDistribution(String classifier) {
     static final String LEGACY_TAG = "202210041448";
     static final String DEFAULT_DOWNLOAD_BASE_URL = "https://github.com/tlaplus/tlapm/releases/download";
     static final String GITHUB_TOKEN_ENV = "FORMAL_TLAPS_GITHUB_TOKEN";
+    static final URI GITHUB_RELEASES = URI.create("https://api.github.com/repos/tlaplus/tlapm/releases/");
     private static final String RECEIPT = ".verified-sha256";
 
     static TlapsDistribution forHost() {
@@ -216,19 +217,29 @@ record TlapsDistribution(String classifier) {
     }
 
     private String githubChecksum(String version) throws IOException {
-        var release = URI.create("https://api.github.com/repos/tlaplus/tlapm/releases/tags/" + version);
-        var connection = (HttpURLConnection) openConnection(release);
-        connection.setInstanceFollowRedirects(false);
-        connection.setRequestProperty("Accept", "application/vnd.github+json");
-        var token = System.getenv(GITHUB_TOKEN_ENV);
-        if (token != null && !token.isBlank()) connection.setRequestProperty("Authorization", "Bearer " + token);
+        return githubMetadata(GITHUB_RELEASES, version, reader -> checksumFromGitHubRelease(reader, version));
+    }
+
+    GitHubAsset githubAsset(String version, URI releasesApi) throws IOException {
+        return githubMetadata(releasesApi, version, reader -> assetFromGitHubRelease(reader, version, releasesApi));
+    }
+
+    @FunctionalInterface
+    private interface ReleaseReader<T> {
+        T read(Reader reader) throws IOException;
+    }
+
+    private static <T> T githubMetadata(URI releasesApi, String version, ReleaseReader<T> read) throws IOException {
+        var release = releasesApi.resolve("tags/" + version);
+        var connection = githubConnection(release, "application/vnd.github+json");
+        connection.setUseCaches(false);
         try {
             if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
                 throw new IOException("Could not read TLAPS release metadata from " + release + " (HTTP "
                         + connection.getResponseCode() + ")");
             }
             try (var reader = new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)) {
-                return checksumFromGitHubRelease(reader, version);
+                return read.read(reader);
             }
         } finally {
             connection.disconnect();
@@ -236,6 +247,18 @@ record TlapsDistribution(String classifier) {
     }
 
     String checksumFromGitHubRelease(Reader reader, String version) throws IOException {
+        return assetChecksum(releaseAsset(reader, version), version);
+    }
+
+    GitHubAsset assetFromGitHubRelease(Reader reader, String version, URI releasesApi) throws IOException {
+        var asset = releaseAsset(reader, version);
+        if (asset.get("id") instanceof Number id && isAssetId(id.toString())) {
+            return new GitHubAsset(id.toString(), assetChecksum(asset, version), releasesApi);
+        }
+        throw new IOException("No valid GitHub asset ID for " + fileName(version));
+    }
+
+    private Map<?, ?> releaseAsset(Reader reader, String version) throws IOException {
         Object metadata;
         try {
             metadata = new JsonSlurper().parse(reader);
@@ -244,15 +267,85 @@ record TlapsDistribution(String classifier) {
         }
         if (metadata instanceof Map<?, ?> release && release.get("assets") instanceof List<?> assets) {
             for (var item : assets) {
-                if (item instanceof Map<?, ?> asset
-                        && fileName(version).equals(asset.get("name"))
-                        && asset.get("digest") instanceof String digest
-                        && digest.startsWith("sha256:")) {
-                    return validateChecksum(digest.substring("sha256:".length()));
+                if (item instanceof Map<?, ?> asset && fileName(version).equals(asset.get("name"))) {
+                    return asset;
                 }
             }
         }
         throw new IOException("No SHA-256 digest for " + fileName(version) + " in TLAPS release metadata");
+    }
+
+    private String assetChecksum(Map<?, ?> asset, String version) throws IOException {
+        if (asset.get("digest") instanceof String digest && digest.startsWith("sha256:")) {
+            return validateChecksum(digest.substring("sha256:".length()));
+        }
+        throw new IOException("No SHA-256 digest for " + fileName(version) + " in TLAPS release metadata");
+    }
+
+    record GitHubAsset(String id, String sha256, URI releasesApi) {
+        GitHubAsset(String id, String sha256) {
+            this(id, sha256, GITHUB_RELEASES);
+        }
+
+        URI uri() {
+            return releasesApi.resolve("assets/" + id);
+        }
+
+        void download(Path destination) throws IOException {
+            var connection = githubConnection(uri(), "application/octet-stream");
+            try {
+                var status = connection.getResponseCode();
+                if (status == HttpURLConnection.HTTP_OK) {
+                    copyDownload(connection, destination);
+                } else if (status == HttpURLConnection.HTTP_MOVED_TEMP) {
+                    var location = connection.getHeaderField("Location");
+                    var redirect = location == null ? uri() : uri().resolve(location);
+                    if (location == null || !"https".equals(redirect.getScheme()) || redirect.getUserInfo() != null) {
+                        throw new IOException("Invalid TLAPS asset download redirect from " + uri());
+                    }
+                    // The signed download URL needs no GitHub API credentials.
+                    var download = (HttpURLConnection) openConnection(redirect);
+                    download.setInstanceFollowRedirects(false);
+                    try {
+                        copyDownload(download, destination);
+                    } finally {
+                        download.disconnect();
+                    }
+                } else {
+                    throw new IOException("Could not download TLAPS asset " + uri() + " (HTTP " + status + ")");
+                }
+            } finally {
+                connection.disconnect();
+            }
+        }
+
+        private static void copyDownload(HttpURLConnection connection, Path destination) throws IOException {
+            var status = connection.getResponseCode();
+            if (status != HttpURLConnection.HTTP_OK) {
+                throw new IOException("Could not download TLAPS archive (HTTP " + status + ")");
+            }
+            try (var input = connection.getInputStream()) {
+                Files.copy(input, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    static boolean isAssetId(String id) {
+        return id.matches("[1-9][0-9]*");
+    }
+
+    private static HttpURLConnection githubConnection(URI uri, String accept) throws IOException {
+        var connection = (HttpURLConnection) openConnection(uri);
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestProperty("Accept", accept);
+        var token = System.getenv(GITHUB_TOKEN_ENV);
+        if (token != null
+                && !token.isBlank()
+                && "https".equals(uri.getScheme())
+                && "api.github.com".equals(uri.getHost())) {
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+        }
+        return connection;
     }
 
     private static String mirrorChecksum(URI archive) throws IOException {
@@ -272,7 +365,7 @@ record TlapsDistribution(String classifier) {
         }
     }
 
-    private static String validateChecksum(String digest) throws IOException {
+    static String validateChecksum(String digest) throws IOException {
         if (!digest.matches("[0-9a-fA-F]{64}")) throw new IOException("Invalid SHA-256 checksum for TLAPS");
         return digest.toLowerCase(Locale.ROOT);
     }
@@ -284,7 +377,7 @@ record TlapsDistribution(String classifier) {
         return connection;
     }
 
-    private static String checksum(Path path) throws IOException {
+    static String checksum(Path path) throws IOException {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
             try (var input = new DigestInputStream(Files.newInputStream(path), digest)) {

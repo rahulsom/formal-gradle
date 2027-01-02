@@ -120,6 +120,11 @@ public abstract class TlapsTask extends DefaultTask {
     @Optional
     public abstract Property<String> getToolSha256();
 
+    /** {@return the digest paired with the resolved GitHub release asset ID} */
+    @Input
+    @Optional
+    public abstract Property<String> getResolvedToolSha256();
+
     /** {@return whether network checksum lookup is disabled} */
     @Input
     public abstract Property<Boolean> getOffline();
@@ -213,7 +218,7 @@ public abstract class TlapsTask extends DefaultTask {
                             getToolVersion().get(),
                             getToolDirectory().get().getAsFile().toPath(),
                             getDownloadBaseUrl().get(),
-                            getToolSha256().getOrNull(),
+                            getResolvedToolSha256().orElse(getToolSha256()).getOrNull(),
                             getOffline().get(),
                             getArchiveOperations(),
                             getFileSystemOperations(),

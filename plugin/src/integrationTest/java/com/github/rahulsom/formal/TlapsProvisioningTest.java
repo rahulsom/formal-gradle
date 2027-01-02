@@ -7,22 +7,33 @@ import static org.gradle.testkit.runner.TaskOutcome.SUCCESS;
 import static org.gradle.testkit.runner.TaskOutcome.UP_TO_DATE;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.sun.net.httpserver.HttpServer;
+import java.io.File;
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicReference;
 import org.gradle.api.GradleException;
+import org.gradle.api.Project;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class TlapsProvisioningTest {
@@ -34,13 +45,14 @@ class TlapsProvisioningTest {
     void provisionsTheCompleteBundleAndReusesItOfflineWithConfigurationCache(boolean symlink) throws IOException {
         assumeTrue(hasBundledDistribution(), "TLAPS has no bundled distribution for this platform");
         var proof = consumer();
-        var online = runner().build();
+        enableDirectGitHubDownload();
+        var gradleHome = project.resolve("test-kit").toFile();
+        var online = runner().withTestKitDir(gradleHome).build();
         assertThat(online.task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
-        assertThat(online.getOutput()).contains("Verifying TLAPS");
         assertThat(Files.readString(project.resolve("build/reports/tlaps/nested/Proof.tla/verification.log")))
                 .contains("All ", " obligations proved.");
 
-        var cached = runner("--offline");
+        var cached = runner("--offline").withTestKitDir(gradleHome);
         assertThat(cached.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
         var reused = cached.build();
         assertThat(reused.getOutput()).contains("Reusing configuration cache.").doesNotContain("Verifying TLAPS");
@@ -77,8 +89,12 @@ class TlapsProvisioningTest {
             var damaged = Files.writeString(backend.resolveSibling("z3.damaged"), "damaged backend");
             Files.move(damaged, backend, StandardCopyOption.REPLACE_EXISTING);
         }
-        assertThat(cached.buildAndFail().getOutput()).contains("No verified TLAPS installation is available offline");
-        assertThat(runner().build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(runner("--offline", "--rerun-tasks")
+                        .withTestKitDir(gradleHome)
+                        .build()
+                        .task(":tlaps")
+                        .getOutcome())
+                .isEqualTo(SUCCESS);
         assertThat(Files.size(backend)).isGreaterThan(100_000);
         assertThat(Files.readString(outside)).isEqualTo("external marker");
 
@@ -196,7 +212,305 @@ class TlapsProvisioningTest {
         assertThat(aliased.buildAndFail().getOutput()).contains("proof depends on the other helper");
     }
 
-    private void createProofManagerMirror() throws Exception {
+    @Test
+    void observesAReplacedRollingAssetWithConfigurationCache() throws Exception {
+        assumeTrue(hasBundledDistribution(), "TLAPS has no bundled distribution for this platform");
+        consumer();
+        var buildFile = project.resolve("build.gradle.kts");
+        Files.writeString(buildFile, Files.readString(buildFile).replace("tlapsRepository()", ""));
+        createProofManagerMirror();
+        var classifier = TlapsDistribution.forHost().classifier();
+        var version = TlapsDistribution.VERSION;
+        var fixture =
+                project.resolve("mirror").resolve(version).resolve("tlapm-" + version + "-" + classifier + ".tar.gz");
+        var gradleHome = project.resolve("test-kit");
+        var cache = Files.createDirectories(gradleHome
+                .resolve("caches/formal-gradle/tlaps")
+                .resolve(version)
+                .resolve(classifier));
+
+        var first = Files.copy(fixture, cache.resolve("101.tar.gz"));
+        Files.write(cache.resolve("latest"), List.of("101", TlapsDistribution.checksum(first)));
+        var build = runner("--offline").withTestKitDir(gradleHome.toFile());
+        // With no repositories, Gradle resolution fails even when direct provisioning has a cached asset.
+        assertThat(build.buildAndFail().getOutput()).contains("no repositories are defined");
+        enableDirectGitHubDownload();
+        assertThat(build.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(build.build().task(":tlaps").getOutcome()).isEqualTo(UP_TO_DATE);
+
+        // Change the gzip timestamp without changing the extracted fixture.
+        var changed = Files.readAllBytes(fixture);
+        changed[4] ^= 1;
+        var second = Files.write(cache.resolve("102.tar.gz"), changed);
+        assertThat(TlapsDistribution.checksum(second)).isNotEqualTo(TlapsDistribution.checksum(first));
+        Files.write(cache.resolve("latest"), List.of("102", TlapsDistribution.checksum(second)));
+        assertThat(build.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        assertThat(build.build().task(":tlaps").getOutcome()).isEqualTo(UP_TO_DATE);
+        assertThat(first).doesNotExist();
+        assertThat(second).isRegularFile();
+        try (var leases = Files.newDirectoryStream(cache, "*.lease")) {
+            assertThat(leases).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false, " + TlapsDistribution.VERSION, "true, " + TlapsDistribution.VERSION, "false, 1.5.0"})
+    void respectsExplicitDependenciesWithDirectDownloadEnabled(boolean suppliedByCallback, String defaultVersion)
+            throws Exception {
+        assumeTrue(hasBundledDistribution(), "TLAPS has no bundled distribution for this platform");
+        consumer();
+        var archive = createProofManagerMirror();
+        enableDirectGitHubDownload();
+        var coordinate = TlapsDistribution.forHost().dependencyNotation(TlapsDistribution.VERSION);
+        var declaration = suppliedByCallback ? """
+                    configurations.named("tlapsTool") {
+                        withDependencies {
+                            clear()
+                            add(project.dependencies.create("%s"))
+                        }
+                    }
+                    """.formatted(coordinate) : """
+                    dependencies { add("tlapsTool", "%s") }
+                    """.formatted(coordinate);
+        Files.writeString(
+                project.resolve("build.gradle.kts"),
+                """
+                tlaplus {
+                    tlapsVersion.set("%s")
+                    tlapsToolSha256.set("%s")
+                }
+                repositories {
+                    ivy {
+                        url = layout.projectDirectory.dir("mirror").asFile.toURI()
+                        patternLayout { artifact("[revision]/[artifact]-[revision]-[classifier].[ext]") }
+                        metadataSources { artifact() }
+                    }
+                }
+                """.formatted(defaultVersion, TlapsDistribution.checksum(archive)) + declaration,
+                StandardOpenOption.APPEND);
+        var build = runner("--offline")
+                .withTestKitDir(project.resolve("test-kit").toFile())
+                .build();
+        assertThat(build.task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "clear, Expected one verifier distribution on tlapsTool",
+        "version, org.tlaplus:tlapm:1.6.1-pre",
+        "artifact, tlapm-" + TlapsDistribution.VERSION + "-alternate.tar.gz"
+    })
+    void respectsMutationsOfTheDefaultDependency(String mutation, String expectedError) throws IOException {
+        assumeTrue(hasBundledDistribution(), "TLAPS has no bundled distribution for this platform");
+        consumer();
+        enableDirectGitHubDownload();
+        Files.writeString(project.resolve("build.gradle.kts"), """
+                repositories {
+                    ivy {
+                        url = layout.projectDirectory.dir("mirror").asFile.toURI()
+                        patternLayout { artifact("[revision]/[artifact]-[revision]-[classifier].[ext]") }
+                        metadataSources { artifact() }
+                    }
+                }
+                configurations.named("tlapsTool") {
+                    withDependencies {
+                        val tool = single() as ExternalModuleDependency
+                        when ("%s") {
+                            "clear" -> clear()
+                            "version" -> tool.version { strictly("1.6.1-pre") }
+                            "artifact" -> tool.artifacts.single().classifier = "alternate"
+                        }
+                    }
+                }
+                """.formatted(mutation), StandardOpenOption.APPEND);
+        var failed = runner("--offline")
+                .withTestKitDir(project.resolve("test-kit").toFile())
+                .buildAndFail();
+        assertThat(failed.getOutput()).contains(expectedError);
+    }
+
+    @Test
+    void refreshesOnlineAssetSelectionWithConfigurationCache() throws Exception {
+        assumeTrue(hasBundledDistribution(), "TLAPS has no bundled distribution for this platform");
+        consumer();
+        enableDirectGitHubDownload();
+        var archive = createProofManagerMirror();
+        var firstBytes = Files.readAllBytes(archive);
+        var firstDigest = TlapsDistribution.checksum(archive);
+        var secondBytes = firstBytes.clone();
+        secondBytes[4] ^= 1;
+        Files.write(archive, secondBytes);
+        var secondDigest = TlapsDistribution.checksum(archive);
+        var metadata = new AtomicReference<>(releaseMetadata(archive, 101, firstDigest));
+        var assets = Map.of("/assets/101", firstBytes, "/assets/102", secondBytes);
+        var requests = new ConcurrentLinkedQueue<String>();
+        var tagPath = "/tags/" + TlapsDistribution.VERSION;
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                var path = exchange.getRequestURI().getPath();
+                requests.add(path);
+                var bytes = path.equals(tagPath) ? metadata.get() : assets.get(path);
+                if (bytes == null) {
+                    exchange.sendResponseHeaders(404, -1);
+                    return;
+                }
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        server.start();
+        try {
+            var buildFile = project.resolve("build.gradle.kts");
+            Files.writeString(
+                    buildFile,
+                    Files.readString(buildFile).replace("io.github.rahulsom.formal.tlaplus", "tlaps-http-fixture"));
+            var fixtureApi =
+                    "-PtlapsFixtureApi=http://127.0.0.1:" + server.getAddress().getPort() + "/";
+            assertThat(httpFixtureRunner(fixtureApi, "--dry-run").build().getOutput())
+                    .contains(":tlaps SKIPPED");
+            assertThat(requests).isEmpty();
+
+            var build = httpFixtureRunner(fixtureApi);
+            assertThat(build.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+            assertThat(requests).containsExactly(tagPath, "/assets/101");
+            var cache = project.resolve("test-kit/caches/formal-gradle/tlaps")
+                    .resolve(TlapsDistribution.VERSION)
+                    .resolve(TlapsDistribution.forHost().classifier());
+            var abandonedDownload = Files.writeString(cache.resolve("download-abandoned.tar.gz"), "partial");
+            var abandonedReceipt = Files.writeString(cache.resolve("latest-abandoned.tmp"), "partial");
+            var reused = build.build();
+            assertThat(reused.getOutput()).contains("Reusing configuration cache.");
+            assertThat(reused.task(":tlaps").getOutcome()).isEqualTo(UP_TO_DATE);
+            assertThat(requests).containsExactly(tagPath, "/assets/101", tagPath);
+            assertThat(abandonedDownload).doesNotExist();
+            assertThat(abandonedReceipt).doesNotExist();
+
+            metadata.set(releaseMetadata(archive, 102, firstDigest));
+            var rejected = build.buildAndFail();
+            assertThat(rejected.getOutput())
+                    .contains("Reusing configuration cache.", "SHA-256 mismatch", "/assets/102");
+            assertThat(Files.readAllLines(cache.resolve("latest"))).containsExactly("101", firstDigest);
+            assertThat(cache.resolve("102.tar.gz")).doesNotExist();
+
+            metadata.set(releaseMetadata(archive, 102, secondDigest));
+            var rotated = build.build();
+            assertThat(rotated.getOutput()).contains("Reusing configuration cache.");
+            assertThat(rotated.task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+            assertThat(requests)
+                    .containsExactly(tagPath, "/assets/101", tagPath, tagPath, "/assets/102", tagPath, "/assets/102");
+            assertThat(Files.readAllLines(cache.resolve("latest"))).containsExactly("102", secondDigest);
+            assertThat(cache.resolve("101.tar.gz")).doesNotExist();
+            assertThat(cache.resolve("102.tar.gz")).isRegularFile();
+
+            requests.clear();
+            assertThat(httpFixtureRunner(fixtureApi, "--offline")
+                            .build()
+                            .task(":tlaps")
+                            .getOutcome())
+                    .isEqualTo(SUCCESS);
+            assertThat(requests).isEmpty();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static byte[] releaseMetadata(Path archive, int id, String digest) {
+        return """
+                {"assets":[{"name":"%s","id":%d,"digest":"sha256:%s"}]}
+                """.formatted(archive.getFileName(), id, digest).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private GradleRunner httpFixtureRunner(String... arguments) throws Exception {
+        var runner =
+                runner(arguments).withTestKitDir(project.resolve("test-kit").toFile());
+        var markers = project.resolve("fixture-plugin");
+        var marker = markers.resolve("META-INF/gradle-plugins/tlaps-http-fixture.properties");
+        Files.createDirectories(marker.getParent());
+        Files.writeString(marker, "implementation-class=" + HttpFixturePlugin.class.getName() + "\n");
+        var classpath = new ArrayList<File>(runner.getPluginClasspath());
+        classpath.add(markers.toFile());
+        classpath.add(Path.of(HttpFixturePlugin.class
+                        .getProtectionDomain()
+                        .getCodeSource()
+                        .getLocation()
+                        .toURI())
+                .toFile());
+        return runner.withPluginClasspath(classpath);
+    }
+
+    public static class HttpFixturePlugin extends TlaPlusPlugin {
+        @Override
+        URI tlapsReleasesApi(Project project) {
+            return URI.create(project.property("tlapsFixtureApi").toString());
+        }
+    }
+
+    @Test
+    void revalidatesTheDefaultRollingVersionThroughGradleResolution() throws Exception {
+        assumeTrue(hasBundledDistribution(), "TLAPS has no bundled distribution for this platform");
+        consumer();
+        var archive = createProofManagerMirror();
+        var initialTimestamp = Instant.parse("2025-01-01T00:00:00Z");
+        Files.setLastModifiedTime(archive, FileTime.from(initialTimestamp));
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                if (!exchange.getRequestURI()
+                        .getPath()
+                        .equals("/" + TlapsDistribution.VERSION + "/" + archive.getFileName())) {
+                    exchange.sendResponseHeaders(404, -1);
+                    return;
+                }
+                var modified = Files.getLastModifiedTime(archive).toInstant().atZone(ZoneOffset.UTC);
+                exchange.getResponseHeaders()
+                        .set("Last-Modified", DateTimeFormatter.RFC_1123_DATE_TIME.format(modified));
+                var size = Files.size(archive);
+                if ("HEAD".equals(exchange.getRequestMethod())) {
+                    exchange.getResponseHeaders().set("Content-Length", Long.toString(size));
+                    exchange.sendResponseHeaders(200, -1);
+                } else {
+                    exchange.sendResponseHeaders(200, size);
+                    Files.copy(archive, exchange.getResponseBody());
+                }
+            }
+        });
+        server.start();
+        try {
+            var buildFile = project.resolve("build.gradle.kts");
+            Files.writeString(
+                    buildFile,
+                    Files.readString(buildFile).replace("tlapsRepository()", """
+                            tlapsDownloadBaseUrl.set(layout.projectDirectory.dir("mirror").asFile.toURI().toString())
+                            """)
+                            + """
+                    repositories {
+                        ivy {
+                            url = uri("http://127.0.0.1:%d")
+                            isAllowInsecureProtocol = true
+                            patternLayout { artifact("[revision]/[artifact]-[revision]-[classifier].[ext]") }
+                            metadataSources { artifact() }
+                        }
+                    }
+                    """.formatted(server.getAddress().getPort()));
+            var build = runner();
+            assertThat(build.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+
+            // Republish under the same URL with a different SHA-256 and modification time.
+            var changed = Files.readAllBytes(archive);
+            changed[4] ^= 1;
+            Files.write(archive, changed);
+            Files.setLastModifiedTime(archive, FileTime.from(initialTimestamp.plusSeconds(60)));
+            assertThat(build.buildAndFail().getOutput()).contains("SHA-256 mismatch");
+
+            Files.writeString(Path.of(archive + ".sha256"), TlapsDistribution.checksum(archive));
+            assertThat(build.build().task(":tlaps").getOutcome()).isEqualTo(SUCCESS);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private Path createProofManagerMirror() throws Exception {
         var bundle = project.resolve("bundle");
         for (var path : List.of(
                 "tlapm/lib/tlapm/stdlib/TLAPS.tla",
@@ -228,10 +542,8 @@ class TlapsProvisioningTest {
                 .start();
         var output = new String(tar.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(tar.waitFor()).as(output).isZero();
-        var digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(archive));
-        Files.writeString(
-                archive.resolveSibling(archive.getFileName() + ".sha256"),
-                HexFormat.of().formatHex(digest));
+        Files.writeString(Path.of(archive + ".sha256"), TlapsDistribution.checksum(archive));
+        return archive;
     }
 
     private static boolean hasBundledDistribution() {
@@ -253,6 +565,15 @@ class TlapsProvisioningTest {
                 """);
         assertThat(runner("--offline").build().task(":tlaps").getOutcome()).isEqualTo(NO_SOURCE);
         assertThat(Files.exists(project.resolve("build/tools/tlaps"))).isFalse();
+    }
+
+    private void enableDirectGitHubDownload() throws IOException {
+        var buildFile = project.resolve("build.gradle.kts");
+        Files.writeString(buildFile, Files.readString(buildFile).replace("tlapsRepository()", "") + """
+                tlaplus {
+                    tlapsDirectGitHubDownload.set(true)
+                }
+                """);
     }
 
     private Path consumer() throws IOException {
