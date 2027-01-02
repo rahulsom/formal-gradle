@@ -203,7 +203,11 @@ Use `"1.5.0"` for the older Linux x86-64 release, whose upstream tag is `"202210
 For TLAPS, `tlapsCommandLine` defaults to an empty list, enabling automatic provisioning.
 `tlapsRepository(url)` configures both its artifact repository and `tlapsDownloadBaseUrl` checksum lookup URL.
 With settings-owned repositories, set `tlapsDownloadBaseUrl` or the `formal.tlaps.downloadBaseUrl` Gradle property to the mirror base URL.
-`tlapsToolSha256` optionally pins the archive digest instead of retrieving it from release metadata or a mirror.
+`tlapsDirectGitHubDownload` defaults to `false`, so Gradle resolves the archive through `tlapsTool`.
+Enable it to download the default rolling release by GitHub asset ID when using the upstream checksum URL and the default `tlapsTool` dependency.
+`tlapsToolSha256` optionally pins the archive digest.
+With direct GitHub provisioning, the pin must also match the digest published for the selected asset ID.
+With Gradle resolution, the pin replaces checksum lookup.
 Use `toolSha256` to pin them when needed; a versionless local TLC JAR does not receive the default release's checksum pin.
 
 The Allium, TLA+, Alloy, and Lean plugins use the internal `formalVerificationSupport` configuration to add the support library to Java `testImplementation`, with the plugin version as a preference.

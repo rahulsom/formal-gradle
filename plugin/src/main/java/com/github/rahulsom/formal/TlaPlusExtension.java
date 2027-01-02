@@ -30,6 +30,7 @@ public abstract class TlaPlusExtension extends VerificationExtension {
         getApalacheArguments().convention(List.of("check", "--length=10"));
         getExportCounterexamples().convention(false);
         getTlapsEnabled().convention(false);
+        getTlapsDirectGitHubDownload().convention(false);
         getTlapsVersion().convention(TlapsDistribution.VERSION);
         getTlapsIncludes().convention(List.of("**/*.tla"));
         getTlapsExcludes().convention(List.of());
@@ -50,6 +51,14 @@ public abstract class TlaPlusExtension extends VerificationExtension {
      * @return the opt-in proof checking setting
      */
     public abstract Property<Boolean> getTlapsEnabled();
+
+    /**
+     * Opts in to downloading the default rolling TLAPS release by GitHub asset ID.
+     * This mode uses GitHub's published SHA-256 digest and bypasses Gradle dependency resolution for that archive.
+     *
+     * @return whether to use direct GitHub provisioning, defaulting to false
+     */
+    public abstract Property<Boolean> getTlapsDirectGitHubDownload();
 
     /**
      * Selects the TLAPS version, including {@code 1.5.0} for older Linux systems.
@@ -92,7 +101,8 @@ public abstract class TlaPlusExtension extends VerificationExtension {
     public abstract Property<String> getTlapsDownloadBaseUrl();
 
     /**
-     * Optional SHA-256 digest for the resolved TLAPS archive, overriding release metadata or mirror lookup.
+     * Optional SHA-256 digest for the resolved TLAPS archive. With direct GitHub provisioning,
+     * the pin must match the selected asset's published digest.
      *
      * @return the expected archive digest
      */
